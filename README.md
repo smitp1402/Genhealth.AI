@@ -158,7 +158,7 @@ docker compose up -d db
 cd backend && uv run pytest --cov=app
 ```
 
-- **Result:** 143 passed, 1 skipped, 97% coverage (measured on 2026-11-29).
+- **Result:** 146 passed, 1 skipped, 97% coverage (measured on 2026-11-29).
 - **Covered:** validation rules, evidence checks, PDF handling (digital, scanned, mixed, blank pages, bad files), the orders API, the upload API with the fake reader, agent tools and agent failures, and regression tests for every defect found in code review.
 - **Skipped by default:** one test that runs the real model on a sample fax. Run it with `RUN_REAL_AGENT=1`.
 - **Frontend:** type check, lint and build pass. There are no frontend unit tests.
@@ -189,4 +189,5 @@ The project was built with Claude Code in one session; the exported session is p
 - **Verifying facts:** the OpenAI Agents SDK and Railway docs were read before the design was fixed, and the installed SDK was inspected to confirm that a tool can return a page image.
 - **A real problem solved:** the first database test run hung. Measuring both host names showed `localhost` took 8 seconds to connect on this machine (IPv6 first) and `127.0.0.1` took 0.03 seconds.
 - **A review that found real bugs:** a separate review agent read the code and showed that the evidence check accepted a short name inside another word ("Tom" in "customer"). Each finding got a failing test first, then a fix.
+- **A production bug found by using the app:** the second upload failed with "Event loop is closed", and the browser showed it as "cannot reach the server". The log gave the cause: each run opened and closed its own event loop while the model client kept its connections on the first one. The agent now runs on one long-lived loop, and error replies keep their CORS headers. Earlier local runs had missed it because each was a fresh process.
 - **A mistake caught:** an API key was placed in the tracked example file and committed. It was detected by a scan before the next step, moved to the ignored `.env`, and replaced with a new key.
