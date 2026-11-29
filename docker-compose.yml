@@ -22,6 +22,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://intake:intake@db:5432/intake
       CORS_ORIGINS: http://localhost:${WEB_PORT:-3010}
+      # Set JWT_SECRET in .env. The API refuses to start without it.
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       INTAKE_EXTRACTOR: ${INTAKE_EXTRACTOR:-fake}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}

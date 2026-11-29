@@ -1,4 +1,5 @@
 import { API_URL } from "@/lib/config";
+import { type Session, clearSession, getSession } from "@/lib/session";
 import type { ApiEnvelope, Order, OrderValues, PageMeta } from "@/lib/types";
 
 export const MAX_UPLOAD_MB = 10;
@@ -29,10 +30,15 @@ async function request<T>(
   init: RequestInit = {},
   timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<{ data: T; meta: PageMeta | null }> {
+  const session = getSession();
+  const headers = new Headers(init.headers);
+  if (session) headers.set("Authorization", `Bearer ${session.token}`);
+
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       ...init,
+      headers,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error: unknown) {
@@ -47,6 +53,11 @@ async function request<T>(
   const body: unknown = await response.json().catch(() => null);
   if (!isEnvelope(body)) {
     throw new ApiError(`The server sent an unexpected reply (${response.status}).`, response.status);
+  }
+  if (response.status === 401 && session) {
+    // The token expired or is no longer valid: sign out, and the page sends the user to sign in.
+    clearSession();
+    throw new ApiError("Your session has ended. Sign in again.", 401);
   }
   if (!response.ok || !body.success || body.data === null) {
     throw new ApiError(body.error ?? `Request failed (${response.status}).`, response.status);
@@ -106,4 +117,22 @@ export function checkUploadFile(file: File): string | null {
   if (file.size === 0) return "This file is empty.";
   if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return `The file is larger than ${MAX_UPLOAD_MB} MB.`;
   return null;
+}
+
+interface AuthReply {
+  access_token: string;
+  user: { id: string; email: string };
+}
+
+async function authenticate(path: string, email: string, password: string): Promise<Session> {
+  const { data } = await request<AuthReply>(path, json("POST", { email, password }));
+  return { token: data.access_token, email: data.user.email };
+}
+
+export function signIn(email: string, password: string): Promise<Session> {
+  return authenticate("/api/auth/login", email, password);
+}
+
+export function signUp(email: string, password: string): Promise<Session> {
+  return authenticate("/api/auth/register", email, password);
 }

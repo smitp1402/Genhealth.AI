@@ -16,6 +16,7 @@ TEST_DATABASE_URL = os.environ.get(
 # Set before the app is imported, so the settings never point at a real database or a real key.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["INTAKE_EXTRACTOR"] = "fake"
+os.environ["JWT_SECRET"] = "test-only-signing-secret-not-used-anywhere-else"
 
 from app.db import Base, get_engine  # noqa: E402
 from app.main import app  # noqa: E402
@@ -50,6 +51,19 @@ def clean_tables(database: None) -> Iterator[None]:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def anon_client() -> Iterator[TestClient]:
+    """A client that is not signed in."""
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def client(anon_client: TestClient) -> TestClient:
+    """A client signed in as a fresh test user; every request carries that user's token."""
+    response = anon_client.post(
+        "/api/auth/register",
+        json={"email": "tester@example.com", "password": "test-password-123"},
+    )
+    token = response.json()["data"]["access_token"]
+    anon_client.headers["Authorization"] = f"Bearer {token}"
+    return anon_client

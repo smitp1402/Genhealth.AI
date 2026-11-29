@@ -4,10 +4,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
 
 from app.api.envelope import ApiResponse, Meta, ok
-from app.db import get_session
+from app.auth.deps import CurrentUser, DbSession
 from app.orders.models import Order
 from app.orders.repository import OrderRepository
 from app.orders.schemas import OrderCreate, OrderOut, OrderUpdate
@@ -19,12 +18,9 @@ DEFAULT_PAGE_SIZE = 20
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
 
-# scope="function": the transaction is committed before the response is sent, so a client
-# that reads the order right after creating it always finds it.
-def get_repository(
-    session: Annotated[Session, Depends(get_session, scope="function")],
-) -> OrderRepository:
-    return OrderRepository(session)
+def get_repository(session: DbSession, user: CurrentUser) -> OrderRepository:
+    """Orders for the signed-in user only. A request without a valid token stops here."""
+    return OrderRepository(session, user.id)
 
 
 Repository = Annotated[OrderRepository, Depends(get_repository)]

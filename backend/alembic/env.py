@@ -5,9 +5,10 @@ from logging.config import fileConfig
 from sqlalchemy import create_engine
 
 from alembic import context
+from app.auth import models as auth_models  # noqa: F401  (registers the tables on Base.metadata)
 from app.config import get_settings
 from app.db import Base
-from app.orders import models  # noqa: F401  (registers the tables on Base.metadata)
+from app.orders import models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

@@ -70,10 +70,15 @@ def test_server_error_keeps_cors_headers_and_the_error_envelope() -> None:
     app.dependency_overrides[get_extractor] = lambda: _CrashingExtractor()
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
+            signed_up = client.post(
+                "/api/auth/register",
+                json={"email": "loop@example.com", "password": "test-password-123"},
+            )
+            token = signed_up.json()["data"]["access_token"]
             response = client.post(
                 "/api/orders/upload",
                 files={"file": ("order.pdf", PDF, "application/pdf")},
-                headers={"Origin": "http://localhost:3010"},
+                headers={"Origin": "http://localhost:3010", "Authorization": f"Bearer {token}"},
             )
     finally:
         app.dependency_overrides.pop(get_extractor, None)

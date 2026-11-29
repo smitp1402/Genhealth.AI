@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
+from app.api.auth import router as auth_router
 from app.api.envelope import ApiResponse, fail, ok
 from app.api.orders import router as orders_router
 from app.api.upload import router as upload_router
@@ -64,7 +65,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=fail(str(exc.detail)).model_dump())
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=fail(str(exc.detail)).model_dump(),
+            headers=getattr(exc, "headers", None),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -78,6 +83,7 @@ def create_app() -> FastAPI:
     def health() -> ApiResponse[dict[str, str]]:
         return ok({"status": "ok"})
 
+    app.include_router(auth_router)
     app.include_router(upload_router)
     app.include_router(orders_router)
     return app

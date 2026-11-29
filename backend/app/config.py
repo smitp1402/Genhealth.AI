@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MIN_JWT_SECRET_LENGTH = 32
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore", frozen=True)
@@ -18,6 +20,9 @@ class Settings(BaseSettings):
         default="http://localhost:3010",
         description="Comma-separated list of allowed browser origins.",
     )
+    # Signs the access tokens. Must be long and random; anyone who has it can sign in as anyone.
+    jwt_secret: str | None = None
+    access_token_minutes: int = Field(default=720, ge=5, le=10080)
     intake_extractor: Literal["openai", "fake"] = "fake"
     openai_api_key: str | None = None
     openai_model: str | None = None
@@ -46,6 +51,11 @@ class Settings(BaseSettings):
 
     def check_ready(self) -> None:
         """Fail fast at startup when a required secret is missing."""
+        if not self.jwt_secret or len(self.jwt_secret) < MIN_JWT_SECRET_LENGTH:
+            raise RuntimeError(
+                f"JWT_SECRET must be set to a random value of at least {MIN_JWT_SECRET_LENGTH} "
+                "characters."
+            )
         if self.intake_extractor == "openai" and not self.openai_api_key:
             raise RuntimeError("INTAKE_EXTRACTOR=openai needs OPENAI_API_KEY to be set.")
 
