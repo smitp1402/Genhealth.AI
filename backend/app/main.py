@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.envelope import ApiResponse, fail, ok
 from app.api.orders import router as orders_router
+from app.api.upload import router as upload_router
 from app.config import get_settings
 
 logger = logging.getLogger("intake")
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
     def health() -> ApiResponse[dict[str, str]]:
         return ok({"status": "ok"})
 
+    app.include_router(upload_router)
     app.include_router(orders_router)
     return app
 

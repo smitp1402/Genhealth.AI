@@ -1,0 +1,128 @@
+"""Read-only tools for the intake agent.
+
+None of these tools can write data or reach the network. Each one only looks at the uploaded
+document or runs a fixed rule. What is saved is decided later, in code.
+"""
+
+import base64
+import re
+from dataclasses import dataclass
+
+from agents import RunContextWrapper, ToolOutputImage, function_tool
+
+from app.intake.pdf import DocumentPages, render_page_png
+from app.intake.rules import check_value, parse_date
+
+MAX_SEARCH_MATCHES = 10
+SNIPPET_RADIUS = 60
+
+
+@dataclass(frozen=True)
+class IntakeContext:
+    """The uploaded document, passed to every tool call. Never sent to the model as a whole."""
+
+    data: bytes
+    document: DocumentPages
+
+
+Context = RunContextWrapper[IntakeContext]
+
+
+def _page_error(document: DocumentPages, page: int) -> str | None:
+    if document.get(page) is None:
+        return f"Page {page} does not exist. The document has pages 1 to {document.page_count}."
+    return None
+
+
+def page_text(context: IntakeContext, page: int) -> str:
+    if error := _page_error(context.document, page):
+        return error
+    info = context.document.get(page)
+    if info.is_blank:
+        return f"Page {page} is blank."
+    if not info.has_reliable_text:
+        return f"Page {page} is a scan with no reliable text layer. Use view_page({page})."
+    return info.text
+
+
+def page_image(context: IntakeContext, page: int) -> ToolOutputImage | str:
+    if error := _page_error(context.document, page):
+        return error
+    png = render_page_png(context.data, page)
+    encoded = base64.b64encode(png).decode("ascii")
+    return ToolOutputImage(image_url=f"data:image/png;base64,{encoded}", detail="high")
+
+
+def search_document(context: IntakeContext, text: str) -> str:
+    needle = re.sub(r"\s+", " ", text).strip().casefold()
+    if not needle:
+        return "Give some text to search for."
+    matches: list[str] = []
+    scanned: list[int] = []
+    for info in context.document.readable_pages:
+        if not info.has_reliable_text:
+            scanned.append(info.number)
+            continue
+        haystack = re.sub(r"\s+", " ", info.text)
+        for found in re.finditer(re.escape(needle), haystack.casefold()):
+            start = max(found.start() - SNIPPET_RADIUS, 0)
+            snippet = haystack[start : found.end() + SNIPPET_RADIUS]
+            matches.append(f'page {info.number}: "...{snippet}..."')
+            if len(matches) >= MAX_SEARCH_MATCHES:
+                break
+    lines = matches or ["No match in the pages that have a text layer."]
+    if scanned:
+        pages = ", ".join(str(number) for number in scanned)
+        lines.append(f"Scanned pages cannot be searched; look at them with view_page: {pages}.")
+    return "\n".join(lines)
+
+
+def npi_report(npi: str) -> str:
+    check = check_value("provider_npi", npi)
+    if check.status == "ok":
+        return "This NPI passes the format and check-digit rules."
+    reason = " ".join(check.reasons)
+    return (
+        f"This NPI fails: {reason} Report the NPI exactly as it is written in the document. "
+        "Do not change any digit."
+    )
+
+
+def date_report(text: str) -> str:
+    parsed = parse_date(text)
+    if parsed is None:
+        return "This is not a real calendar date. Report the text exactly as written."
+    return f"This is a real date: {parsed.isoformat()}."
+
+
+@function_tool
+def get_page_text(context: Context, page: int) -> str:
+    """Return the text layer of one page. Pages start at 1. Scanned pages have no text layer."""
+    return page_text(context.context, page)
+
+
+@function_tool
+def view_page(context: Context, page: int) -> ToolOutputImage | str:
+    """Return the image of one page, for scanned pages and handwriting. Pages start at 1."""
+    return page_image(context.context, page)
+
+
+@function_tool
+def find_in_document(context: Context, text: str) -> str:
+    """Search every page that has a text layer for the given text and return where it appears."""
+    return search_document(context.context, text)
+
+
+@function_tool
+def check_npi(npi: str) -> str:
+    """Check a 10-digit NPI with the official check-digit rule. Never use it to fix an NPI."""
+    return npi_report(npi)
+
+
+@function_tool
+def check_date(text: str) -> str:
+    """Check whether a piece of text is one real calendar date."""
+    return date_report(text)
+
+
+INTAKE_TOOLS = [get_page_text, view_page, find_in_document, check_npi, check_date]
