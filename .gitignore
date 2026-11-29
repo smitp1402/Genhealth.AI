@@ -24,3 +24,5 @@ samples/
 
 # Local tool settings
 .claude/
+.coverage
+htmlcov/

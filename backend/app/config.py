@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", frozen=True)
 
     database_url: str = Field(
-        default="postgresql+psycopg://intake:intake@localhost:5433/intake",
+        default="postgresql+psycopg://intake:intake@127.0.0.1:5433/intake",
         description="SQLAlchemy URL of the PostgreSQL database.",
     )
     cors_origins: str = Field(
