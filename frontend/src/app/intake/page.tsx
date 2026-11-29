@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { FileUp, LoaderCircle } from "lucide-react";
 
 import { Notice } from "@/components/notice";
+import { ProgressSteps } from "@/components/progress-steps";
 import { PageShell } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
-import { MAX_UPLOAD_MB, checkUploadFile, errorMessage, uploadOrder } from "@/lib/api";
+import { MAX_UPLOAD_MB, checkUploadFile, errorMessage, uploadOrderWithSteps } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
@@ -24,11 +25,13 @@ export default function IntakePage() {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [steps, setSteps] = useState<string[]>([]);
 
   function choose(candidate: File | undefined) {
     if (!candidate) return;
     const problem = checkUploadFile(candidate);
     setError(problem);
+    setSteps([]);
     setFile(problem ? null : candidate);
   }
 
@@ -36,8 +39,12 @@ export default function IntakePage() {
     if (!file || isUploading) return;
     setIsUploading(true);
     setError(null);
+    setSteps(["Uploading the file"]);
     try {
-      const order = await uploadOrder(file);
+      const order = await uploadOrderWithSteps(file, (message) =>
+        setSteps((current) => [...current, message]),
+      );
+      setSteps((current) => [...current, "Done. Opening the review screen"]);
       router.push(`/orders/review?id=${encodeURIComponent(order.id)}`);
     } catch (caught: unknown) {
       setError(errorMessage(caught));
@@ -116,6 +123,7 @@ export default function IntakePage() {
                 onClick={() => {
                   setFile(null);
                   setError(null);
+                  setSteps([]);
                   if (inputRef.current) inputRef.current.value = "";
                 }}
               >
@@ -123,9 +131,10 @@ export default function IntakePage() {
               </Button>
             ) : null}
           </div>
+          <ProgressSteps steps={steps} isRunning={isUploading} />
           {isUploading ? (
-            <p className="mt-3 text-xs text-muted-foreground" role="status">
-              This can take up to a minute for scanned pages. Keep this page open.
+            <p className="mt-3 text-xs text-muted-foreground">
+              Scanned pages are read twice, so this can take up to a minute. Keep this page open.
             </p>
           ) : null}
         </section>

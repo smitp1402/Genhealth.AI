@@ -10,7 +10,7 @@ from agents import Agent, Runner, set_tracing_disabled
 from agents.exceptions import AgentsException, MaxTurnsExceeded
 from openai import OpenAIError
 
-from app.intake.extractor import IntakeAgentError
+from app.intake.extractor import IntakeAgentError, Progress
 from app.intake.pdf import DocumentPages
 from app.intake.schemas import AgentExtraction, SecondReading
 from app.intake.tools import INTAKE_TOOLS, IntakeContext, view_page
@@ -198,15 +198,26 @@ class OpenAIExtractor:
                 "agent_failed", "The document could not be read. Try again."
             ) from exc
 
-    def extract(self, data: bytes, document: DocumentPages) -> AgentExtraction:
-        context = IntakeContext(data=data, document=document)
+    def extract(
+        self, data: bytes, document: DocumentPages, on_progress: Progress | None = None
+    ) -> AgentExtraction:
+        context = IntakeContext(data=data, document=document, on_progress=on_progress)
         prompt = describe_document(document)
         return self._guarded(self._run(self._agent, prompt, context, AgentExtraction))
 
     def second_reading(
-        self, data: bytes, document: DocumentPages, pages: Sequence[int]
+        self,
+        data: bytes,
+        document: DocumentPages,
+        pages: Sequence[int],
+        on_progress: Progress | None = None,
     ) -> SecondReading:
-        context = IntakeContext(data=data, document=document)
+        context = IntakeContext(
+            data=data,
+            document=document,
+            on_progress=on_progress,
+            progress_prefix="Second reading: ",
+        )
         listed = ", ".join(str(page) for page in pages)
         prompt = f"Read these scanned pages and transcribe the values: {listed}."
         return self._guarded(self._run(self._second_reader, prompt, context, SecondReading))

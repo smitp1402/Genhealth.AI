@@ -49,9 +49,13 @@ function SignInForm() {
     setError(null);
     try {
       const session = await (isSignUp ? signUp : signIn)(email.trim(), password);
+      // Clear the form before leaving. This page can be kept in memory and shown again after
+      // sign-out; without this it came back with the button still busy and the fields locked.
+      setPassword("");
       saveSession(session);
     } catch (caught: unknown) {
       setError(errorMessage(caught));
+    } finally {
       setIsBusy(false);
     }
   }

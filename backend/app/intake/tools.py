@@ -6,6 +6,7 @@ document or runs a fixed rule. What is saved is decided later, in code.
 
 import base64
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from agents import RunContextWrapper, ToolOutputImage, function_tool
@@ -23,6 +24,14 @@ class IntakeContext:
 
     data: bytes
     document: DocumentPages
+    # Called with a short message when a tool starts. Messages never contain document content.
+    on_progress: Callable[[str], None] | None = None
+    # Put in front of each message, for example "Second reading: ".
+    progress_prefix: str = ""
+
+    def tell(self, message: str) -> None:
+        if self.on_progress is not None:
+            self.on_progress(f"{self.progress_prefix}{message}")
 
 
 Context = RunContextWrapper[IntakeContext]
@@ -100,6 +109,7 @@ def date_report(text: str) -> str:
 @function_tool
 def get_page_text(context: Context, page: int) -> str:
     """Return the text layer of one page. Pages start at 1. Scanned pages have no text layer."""
+    context.context.tell(f"Reading the text of page {page}")
     return page_text(context.context, page)
 
 
@@ -110,24 +120,29 @@ def view_page(context: Context, page: int, rotate: int) -> ToolOutputImage | str
     Use rotate=0 first. If the text is sideways or upside down, call again with rotate set to
     90, 180 or 270 (degrees clockwise) until the text is upright, and read that version.
     """
+    turned = f", turned {rotate} degrees" if rotate in (90, 180, 270) else ""
+    context.context.tell(f"Looking at page {page}{turned}")
     return page_image(context.context, page, rotate)
 
 
 @function_tool
 def find_in_document(context: Context, text: str) -> str:
     """Search every page that has a text layer for the given text and return where it appears."""
+    context.context.tell("Searching the document")
     return search_document(context.context, text)
 
 
 @function_tool
-def check_npi(npi: str) -> str:
+def check_npi(context: Context, npi: str) -> str:
     """Check a 10-digit NPI with the official check-digit rule. Never use it to fix an NPI."""
+    context.context.tell("Checking the NPI check digit")
     return npi_report(npi)
 
 
 @function_tool
-def check_date(text: str) -> str:
+def check_date(context: Context, text: str) -> str:
     """Check whether a piece of text is one real calendar date."""
+    context.context.tell("Checking a date")
     return date_report(text)
 
 

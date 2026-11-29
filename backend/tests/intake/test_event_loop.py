@@ -61,7 +61,7 @@ def test_unexpected_agent_error_becomes_a_clear_error(monkeypatch: pytest.Monkey
 
 
 class _CrashingExtractor:
-    def extract(self, data: bytes, document: DocumentPages):
+    def extract(self, data: bytes, document: DocumentPages, on_progress=None):
         raise ValueError("something nobody expected")
 
 

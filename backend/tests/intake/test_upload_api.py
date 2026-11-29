@@ -45,7 +45,7 @@ class FailingExtractor:
     def __init__(self, code: str) -> None:
         self._code = code
 
-    def extract(self, data: bytes, document: DocumentPages) -> AgentExtraction:
+    def extract(self, data: bytes, document: DocumentPages, on_progress=None) -> AgentExtraction:
         raise IntakeAgentError(self._code, "The reader failed.")
 
 

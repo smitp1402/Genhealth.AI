@@ -166,7 +166,7 @@ def test_render_can_turn_a_page() -> None:
 
 
 class _SecondReaderFails(FakeExtractor):
-    def second_reading(self, data, document, pages):
+    def second_reading(self, data, document, pages, on_progress=None):
         raise IntakeAgentError("agent_failed", "The reader failed.")
 
 
@@ -222,9 +222,9 @@ def test_second_reading_is_asked_only_for_the_scanned_pages_that_hold_values() -
     asked: list[list[int]] = []
 
     class Recording(FakeExtractor):
-        def second_reading(self, data, document, pages):
+        def second_reading(self, data, document, pages, on_progress=None):
             asked.append(list(pages))
-            return super().second_reading(data, document, pages)
+            return super().second_reading(data, document, pages, on_progress)
 
     from app.intake.pipeline import run_intake
 

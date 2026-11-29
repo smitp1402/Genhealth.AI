@@ -19,8 +19,8 @@ from app.intake.evaluation import (
     evaluate_lines,
     pages_needing_second_reading,
 )
-from app.intake.extractor import Extractor, IntakeAgentError
-from app.intake.pdf import load_document
+from app.intake.extractor import Extractor, IntakeAgentError, Progress
+from app.intake.pdf import DocumentPages, load_document
 from app.orders.models import Order
 from app.orders.service import order_columns
 
@@ -35,6 +35,20 @@ def _order_columns(evaluation: Evaluation) -> dict[str, object]:
     return order_columns(evaluation.fields)
 
 
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _describe_pages(document: DocumentPages) -> str:
+    blank = sum(1 for page in document.pages if page.is_blank)
+    text = sum(1 for page in document.pages if page.has_reliable_text)
+    scanned = document.page_count - blank - text
+    parts = [f"{scanned} scanned" if scanned else "", f"{text} with text" if text else ""]
+    parts.append(f"{blank} blank" if blank else "")
+    kinds = ", ".join(part for part in parts if part)
+    return f"Read {_count(document.page_count, 'page')}: {kinds}"
+
+
 def run_intake(
     data: bytes,
     *,
@@ -42,14 +56,24 @@ def run_intake(
     extractor: Extractor,
     max_bytes: int,
     max_pages: int,
+    on_progress: Progress | None = None,
 ) -> Order:
     """Turn an uploaded PDF into an unsaved order that still needs a person's review.
 
     Raises IntakeFileError for a bad file and IntakeAgentError when the reader fails.
     """
+
+    def tell(message: str) -> None:
+        if on_progress is not None:
+            on_progress(message)
+
     started = time.perf_counter()
+    tell("Checking the file")
     document = load_document(data, max_bytes=max_bytes, max_pages=max_pages)
-    extraction = extractor.extract(data, document)
+    tell(_describe_pages(document))
+    tell("The agent is reading the document")
+    extraction = extractor.extract(data, document, on_progress)
+    tell("Checking each value against its evidence and the rules")
     pages = [
         PageText(number=page.number, text=page.text, has_reliable_text=page.has_reliable_text)
         for page in document.pages
@@ -61,12 +85,14 @@ def run_intake(
         evaluation, extraction.items, extraction.diagnoses, pages
     )[:MAX_SECOND_READING_PAGES]
     if recheck:
+        tell(f"Reading {_count(len(recheck), 'scanned page')} a second time, independently")
         try:
-            second = extractor.second_reading(data, document, recheck)
+            second = extractor.second_reading(data, document, recheck, on_progress)
         except IntakeAgentError:
             # Fail safe: without a second reading, nothing from a scan is accepted.
             logger.warning("second reading failed; scanned values are flagged")
             second = None
+        tell("Comparing the two readings")
         evaluation = apply_second_reading(evaluation, second, pages)
         confirmed_codes = [*second.item_codes, *second.diagnosis_codes] if second else []
     items, diagnoses = evaluate_lines(

@@ -1,6 +1,6 @@
 """The interface between the pipeline and whatever reads the document."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from app.intake.pdf import DocumentPages
@@ -20,6 +20,10 @@ EMPTY_EXTRACTION = AgentExtraction(
 )
 
 
+# Called with a short message for each processing step. It must never get patient data.
+Progress = Callable[[str], None]
+
+
 class IntakeAgentError(Exception):
     """The reader could not finish. `message` is safe to show to the user."""
 
@@ -30,12 +34,18 @@ class IntakeAgentError(Exception):
 
 
 class Extractor(Protocol):
-    def extract(self, data: bytes, document: DocumentPages) -> AgentExtraction:
+    def extract(
+        self, data: bytes, document: DocumentPages, on_progress: Progress | None = None
+    ) -> AgentExtraction:
         """Read the document and propose the five fields. Must not write anything."""
         ...
 
     def second_reading(
-        self, data: bytes, document: DocumentPages, pages: Sequence[int]
+        self,
+        data: bytes,
+        document: DocumentPages,
+        pages: Sequence[int],
+        on_progress: Progress | None = None,
     ) -> SecondReading:
         """Read the given scanned pages again, without knowing the first result."""
         ...
@@ -53,11 +63,17 @@ class FakeExtractor:
         self._extraction = extraction
         self._second = second
 
-    def extract(self, data: bytes, document: DocumentPages) -> AgentExtraction:
+    def extract(
+        self, data: bytes, document: DocumentPages, on_progress: Progress | None = None
+    ) -> AgentExtraction:
         return self._extraction
 
     def second_reading(
-        self, data: bytes, document: DocumentPages, pages: Sequence[int]
+        self,
+        data: bytes,
+        document: DocumentPages,
+        pages: Sequence[int],
+        on_progress: Progress | None = None,
     ) -> SecondReading:
         """The configured second reading, or one that agrees with the first."""
         if self._second is not None:

@@ -110,6 +110,71 @@ export async function uploadOrder(file: File): Promise<Order> {
   return (await request<Order>("/api/orders/upload", init, UPLOAD_TIMEOUT_MS)).data;
 }
 
+type StreamEvent =
+  | { type: "step"; message: string }
+  | { type: "done"; order: Order }
+  | { type: "error"; status: number; message: string };
+
+function isStreamEvent(value: unknown): value is StreamEvent {
+  return typeof value === "object" && value !== null && "type" in value;
+}
+
+/**
+ * Upload a PDF and receive each processing step while it happens.
+ * `onStep` is called with a short message per step; the promise resolves with the saved order.
+ */
+export async function uploadOrderWithSteps(
+  file: File,
+  onStep: (message: string) => void,
+): Promise<Order> {
+  const session = getSession();
+  const form = new FormData();
+  form.append("file", file);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/orders/upload/stream`, {
+      method: "POST",
+      body: form,
+      headers: session ? { Authorization: `Bearer ${session.token}` } : undefined,
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    });
+  } catch {
+    throw new ApiError("Cannot reach the server. Check your connection and try again.");
+  }
+  if (!response.ok || !response.body) {
+    const body: unknown = await response.json().catch(() => null);
+    if (response.status === 401 && session) clearSession();
+    const message = isEnvelope(body) ? body.error : null;
+    throw new ApiError(message ?? `Upload failed (${response.status}).`, response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffered += decoder.decode(value, { stream: !done });
+      const lines = buffered.split("\n");
+      buffered = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event: unknown = JSON.parse(line);
+        if (!isStreamEvent(event)) continue;
+        if (event.type === "step") onStep(event.message);
+        if (event.type === "error") throw new ApiError(event.message, event.status);
+        if (event.type === "done") return event.order;
+      }
+      if (done) break;
+    }
+  } catch (error: unknown) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("The connection was lost while the document was being read. Try again.");
+  }
+  throw new ApiError("The server stopped before the document was finished. Try again.");
+}
+
 /** Client-side check before upload. Returns a message, or null when the file is acceptable. */
 export function checkUploadFile(file: File): string | null {
   const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
