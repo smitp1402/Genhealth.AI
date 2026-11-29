@@ -205,3 +205,39 @@ class TestEachUserSeesOnlyTheirOwnOrders:
         _, _, order = two_users
 
         assert "owner_id" not in order
+
+
+class TestDemoUser:
+    def test_demo_returns_a_working_token_without_any_input(self, anon_client: TestClient) -> None:
+        response = anon_client.post("/api/auth/demo")
+
+        data = response.json()["data"]
+        me = anon_client.get("/api/auth/me", headers=bearer(data["access_token"]))
+        assert response.status_code == 201
+        assert data["user"]["email"].startswith("demo-")
+        assert me.json()["data"]["id"] == data["user"]["id"]
+
+    def test_each_demo_user_is_separate_and_sees_only_their_own_orders(
+        self, anon_client: TestClient
+    ) -> None:
+        first = anon_client.post("/api/auth/demo").json()["data"]
+        second = anon_client.post("/api/auth/demo").json()["data"]
+        order = anon_client.post(
+            "/api/orders", json=ORDER, headers=bearer(first["access_token"])
+        ).json()["data"]
+
+        other = bearer(second["access_token"])
+        assert first["user"]["id"] != second["user"]["id"]
+        assert anon_client.get("/api/orders", headers=other).json()["meta"]["total"] == 0
+        assert anon_client.get(f"/api/orders/{order['id']}", headers=other).status_code == 404
+
+    def test_nobody_can_sign_in_to_a_demo_account_with_a_password(
+        self, anon_client: TestClient
+    ) -> None:
+        email = anon_client.post("/api/auth/demo").json()["data"]["user"]["email"]
+
+        for guess in ("", "demo", "password", email):
+            response = anon_client.post(
+                "/api/auth/token", data={"username": email, "password": guess or "x"}
+            )
+            assert response.status_code == 401

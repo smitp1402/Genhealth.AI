@@ -9,7 +9,7 @@ import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage, signIn, signUp } from "@/lib/api";
+import { errorMessage, signIn, signUp, startDemo } from "@/lib/api";
 import { saveSession, useSession } from "@/lib/session";
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -37,6 +37,19 @@ function SignInForm() {
   }, [state.status, next, router]);
 
   const isSignUp = mode === "sign-up";
+
+  async function tryDemo() {
+    if (isBusy) return;
+    setIsBusy(true);
+    setError(null);
+    try {
+      saveSession(await startDemo());
+    } catch (caught: unknown) {
+      setError(errorMessage(caught));
+    } finally {
+      setIsBusy(false);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -111,6 +124,23 @@ function SignInForm() {
           {isSignUp ? "Create account" : "Sign in"}
         </Button>
       </form>
+
+      <div className="mt-4 border-t pt-4">
+        <Button
+          key="demo"
+          type="button"
+          variant="outline"
+          size="lg"
+          className="w-full"
+          disabled={isBusy}
+          onClick={tryDemo}
+        >
+          Try the demo without an account
+        </Button>
+        <p className="mt-2 text-xs text-muted-foreground">
+          You get a new demo user with an empty order list. Its orders are lost when you sign out.
+        </p>
+      </div>
 
       <p className="mt-4 text-sm text-muted-foreground">
         {isSignUp ? "Already have an account?" : "New here?"}{" "}

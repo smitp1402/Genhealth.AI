@@ -194,6 +194,12 @@ async function authenticate(path: string, email: string, password: string): Prom
   return { token: data.access_token, email: data.user.email };
 }
 
+/** Start a demo session: a new, separate user with an empty order list, no sign-up needed. */
+export async function startDemo(): Promise<Session> {
+  const { data } = await request<AuthReply>("/api/auth/demo", { method: "POST" });
+  return { token: data.access_token, email: data.user.email };
+}
+
 export function signIn(email: string, password: string): Promise<Session> {
   return authenticate("/api/auth/login", email, password);
 }

@@ -1,5 +1,6 @@
 """Sign-up and sign-in routes."""
 
+import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -16,6 +17,8 @@ from app.auth.security import create_access_token, hash_password, verify_passwor
 from app.config import Settings, get_settings
 
 LOGIN_FAILED = "Wrong email or password."
+# A reserved domain that can never receive mail, so a demo address is never a real person.
+DEMO_EMAIL_DOMAIN = "demo.invalid"
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -73,6 +76,22 @@ def docs_token(
     """Form login for the API docs 'Authorize' button. The username is the email."""
     user = _authenticate(session, form.username, form.password)
     return TokenOut(access_token=_token_for(user, settings))
+
+
+@router.post("/demo", response_model=ApiResponse[AuthOut], status_code=status.HTTP_201_CREATED)
+def demo(session: DbSession, settings: AppSettings) -> ApiResponse[AuthOut]:
+    """Start a demo session without signing up.
+
+    Each call creates a new, separate demo user with its own empty order list. The account has
+    a random password that nobody knows, so it can only be used through the returned token.
+    """
+    user = User(
+        email=f"demo-{secrets.token_hex(6)}@{DEMO_EMAIL_DOMAIN}",
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+    )
+    session.add(user)
+    session.flush()
+    return ok(AuthOut(access_token=_token_for(user, settings), user=UserOut.model_validate(user)))
 
 
 @router.get("/me", response_model=ApiResponse[UserOut])
