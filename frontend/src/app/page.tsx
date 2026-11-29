@@ -50,7 +50,7 @@ export default function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
-                href="/orders"
+                href="/intake"
                 className={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}
               >
                 Start

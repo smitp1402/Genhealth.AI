@@ -7,17 +7,20 @@ import { API_DOCS_URL } from "@/lib/config";
 export function SiteHeader() {
   return (
     <header className="border-b">
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-2 rounded-md text-sm font-semibold outline-none transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex shrink-0 items-center gap-2 rounded-md text-sm font-semibold outline-none transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <FileCheck2 className="size-5 text-primary" aria-hidden="true" />
-          Order Intake
+          <span className="hidden sm:inline">Order Intake</span>
         </Link>
-        <nav className="flex items-center gap-1" aria-label="Main">
+        <nav className="flex items-center gap-0.5" aria-label="Main">
+          <Link href="/intake" className={buttonVariants({ variant: "ghost" })}>
+            Intake
+          </Link>
           <Link href="/orders" className={buttonVariants({ variant: "ghost" })}>
-            Orders
+            Workbench
           </Link>
           <a
             href={API_DOCS_URL}
@@ -30,5 +33,14 @@ export function SiteHeader() {
         </nav>
       </div>
     </header>
+  );
+}
+
+export function PageShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <SiteHeader />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+    </>
   );
 }
