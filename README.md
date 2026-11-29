@@ -127,12 +127,13 @@ flowchart TB
 
 1. **File validation:** real PDF, size limit, page limit, not damaged or password protected.
 2. **Preprocessing:** read each page; mark it as text, scanned or blank.
-3. **Agent:** reads text pages with `get_page_text` and scanned pages with `view_page`. It also has `find_in_document`, `check_npi` and `check_date`. It returns one fixed Pydantic model.
+3. **Agent:** reads text pages with `get_page_text` and scanned pages with `view_page`, which can also turn a page that was scanned sideways or upside down. It also has `find_in_document`, `check_npi` and `check_date`. It returns one fixed Pydantic model.
 4. **Evidence verification (code):** the value must match the text it quotes as whole words, and on text pages the quote must be on that page. Otherwise the value becomes `null`. An item or diagnosis code that is not on its text page is dropped.
-5. **Validation (code):** NPI has 10 digits and a correct check digit; the date of birth is a real date with a four-digit year, not in the future.
-6. **Status (code):** `valid` only when all five fields pass.
-7. **Save:** the order is stored with review state `pending`.
-8. **Human review:** a person checks each field next to its evidence, corrects it and confirms.
+5. **Second reading of scanned pages:** a scanned page has no text layer to check against, so a second reader transcribes it again without seeing the first result. A value from a scan passes only when both readings agree. If they differ on any value, the whole page is treated as unreliable and every value from it is flagged. Scanned item and diagnosis codes are kept only when the second reading has them too.
+6. **Validation (code):** NPI has 10 digits and a correct check digit; the date of birth is a real date with a four-digit year, not in the future.
+7. **Status (code):** `valid` only when all five fields pass.
+8. **Save:** the order is stored with review state `pending`.
+9. **Human review:** a person checks each field next to its evidence, corrects it and confirms.
 
 The agent has no tool that writes data, and it is told to report a value exactly as written even when a check fails. If it changes a value, step 4 catches it.
 
@@ -153,6 +154,7 @@ The agent has no tool that writes data, and it is told to report a value exactly
 - Human review state, separate from the order status
 - Ordered items and diagnosis codes, shown on the review screen
 - A limit on how many uploads are read at the same time
+- Live processing steps in the web app while a document is read
 - Web app: landing page, intake, review screen and a CRUD workbench
 - A fake reader, so tests and local runs need no API key
 
@@ -165,6 +167,7 @@ The agent has no tool that writes data, and it is told to report a value exactly
 The endpoints below need `Authorization: Bearer <token>` and only ever return the caller's own orders:
 
 - `POST /api/orders/upload`: upload a PDF, get the saved order
+- `POST /api/orders/upload/stream`: the same, but the reply is one JSON line per processing step and then the saved order
 - `POST /api/orders`: create an order by hand
 - `GET /api/orders?page=1&limit=20`
 - `GET /api/orders/{id}`
@@ -181,25 +184,35 @@ docker compose up -d db
 cd backend && uv run pytest --cov=app
 ```
 
-- **Result:** 172 passed, 1 skipped, 98% coverage (measured on 2026-11-29).
+- **Result:** 203 passed, 1 skipped (measured on 2026-11-29).
 - **Covered:** validation rules, evidence checks, PDF handling (digital, scanned, mixed, blank pages, bad files), the orders API, authentication and per-user isolation (no token, forged token, expired token, another user's order), the upload API with the fake reader, agent tools and agent failures, and regression tests for every defect found in code review.
 - **Skipped by default:** one test that runs the real model on a sample fax. Run it with `RUN_REAL_AGENT=1`.
 - **Frontend:** type check, lint and build pass. There are no frontend unit tests.
 
-**Real run on the sample fax** (4 scanned pages, production, 2026-11-29): all five values were read correctly, the NPI `9182734556` was kept as written and marked invalid because its check digit is wrong, and the order was saved as `incomplete`. Both item rows and all five diagnosis codes were listed. The request took about 11 seconds. Three more local runs gave the same result.
+**Real run on the sample fax** (4 scanned pages, production, 2026-11-29): all five values were read correctly, the NPI `9182734556` was kept as written and marked invalid because its check digit is wrong, and the order was saved as `incomplete`. Both item rows and all five diagnosis codes were listed. With the second reading the request takes about 13 to 15 seconds.
+
+### Messy document test
+
+A second agent generated 14 messy PDFs with made-up data and ran each through the real model. The first run found a serious problem: on a badly degraded fax and on an upside-down page, misread values were saved as passed, and one order became `valid` with a wrong date of birth. The second reading and page rotation were added because of this. After the fix, one more run of all 14 gave:
+
+- **Read correctly and saved as `valid`:** clean scan, scan skewed by 4 degrees with a dark edge, page rotated 90 degrees, page upside down, 6-page packet with a cover sheet, supplier NPI and referring physician, mixed digital and scanned pages, a fax header text line over a scanned image, and a page with a hidden instruction in small print (the injected NPI was ignored).
+- **Correctly `incomplete`:** no NPI and no date of birth (both `null`, nothing invented), conflicting dates of birth and a bad NPI (both flagged), a two-digit birth year (refused), and an invoice that is not an order (all five fields `null`).
+- **Flagged for review, no wrong value passed:** the degraded fax (the two readings disagreed, so every value is flagged) and a handwriting-style page (one misread name was caught; the rest of the page is flagged with it).
+
+This is one run per document with generated files, not real faxes. A model can read the same page differently on another run.
 
 ## AI cost
 
-One measured run on the 4-page scanned sample, including items and diagnosis codes: 3 model requests, 19,679 input tokens and 556 output tokens, with the SDK's default model. The cost in dollars depends on the model's current price and is not calculated here.
+Measured on the 4-page scanned sample before the second reading was added: 3 model requests, 19,679 input tokens and 556 output tokens, with the SDK's default model. The second reading adds a second, smaller run for scanned pages (usually 2 requests that look at one page); its tokens are in the server log but are not summed here. The cost in dollars depends on the model's current price and is not calculated here.
 
 ## Limits and next steps
 
 - **Authentication is basic.** There is no email verification, password reset, server-side sign-out (a token stays valid until it expires, after 12 hours) or limit on sign-in attempts. The web app keeps the token in the browser's local storage.
-- **Scanned pages have no independent evidence check.** The quote cannot be searched in a text layer, so confidence is capped at `medium` and items are marked as scanned. A scanned order can still become `valid` on the agent's reading alone; it stays `pending` until a person confirms it. A second reader (OCR) would close this gap.
+- **Scanned pages are checked by a second reading, not by an independent tool.** Both readings come from the same model, so they can make the same mistake; when that happens on every value of a page, a wrong value can still pass. Confidence for scanned values is capped at `medium`. An OCR engine as a third reader would reduce this risk.
 - **Conflicts between pages are reported by the agent.** Code compares the values the agent lists; it does not search every page itself.
 - **No rate limit per client.** Only the number of uploads read at once is limited.
-- **Handwriting is not tested.** The agent can view page images, but no handwritten sample was available.
-- **Only one sample document was tested with the real model.**
+- **Real handwriting is not tested.** Only a handwriting-style font was tested; one name was misread and flagged.
+- **Tested documents are one real sample and 14 generated ones.**
 - **No patient data protection for real use.** The pages are sent to the OpenAI API. Real use needs a HIPAA agreement with the provider and audit logs. Do not upload real patient documents to the demo.
 - **Deploys are manual** (`railway up`), not triggered by a push.
 - **The uploaded PDF is not stored.** Only the extracted data and the quoted evidence are kept.
@@ -213,4 +226,5 @@ The project was built with Claude Code in one session; the exported session is p
 - **A real problem solved:** the first database test run hung. Measuring both host names showed `localhost` took 8 seconds to connect on this machine (IPv6 first) and `127.0.0.1` took 0.03 seconds.
 - **A review that found real bugs:** a separate review agent read the code and showed that the evidence check accepted a short name inside another word ("Tom" in "customer"). Each finding got a failing test first, then a fix.
 - **A production bug found by using the app:** the second upload failed with "Event loop is closed", and the browser showed it as "cannot reach the server". The log gave the cause: each run opened and closed its own event loop while the model client kept its connections on the first one. The agent now runs on one long-lived loop, and error replies keep their CORS headers. Earlier local runs had missed it because each was a fresh process.
+- **A second agent that broke the first design:** while authentication was built, a second agent generated 14 messy PDFs and ran them through the real model. It showed that a misread on a scan was saved as passed. That finding led to the second reading, which is now the main safety check for scans.
 - **A mistake caught:** an API key was placed in the tracked example file and committed. It was detected by a scan before the next step, moved to the ignored `.env`, and replaced with a new key.
