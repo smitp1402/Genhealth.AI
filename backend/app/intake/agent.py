@@ -2,6 +2,9 @@
 
 import asyncio
 import logging
+import threading
+from collections.abc import Coroutine
+from typing import Any
 
 from agents import Agent, Runner, set_tracing_disabled
 from agents.exceptions import AgentsException, MaxTurnsExceeded
@@ -73,6 +76,32 @@ def describe_document(document: DocumentPages) -> str:
     return "\n".join(lines)
 
 
+RESULT_GRACE_SECONDS = 10
+
+
+class AgentLoop:
+    """One event loop in one background thread, kept alive for the life of the process.
+
+    The model client keeps network connections that belong to the loop they were opened on.
+    Starting a new loop for every upload (`asyncio.run`) closed that loop afterwards, and the
+    next upload failed with "Event loop is closed". All agent runs now share this loop.
+    """
+
+    def __init__(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        thread = threading.Thread(target=self._loop.run_forever, name="agent-loop", daemon=True)
+        thread.start()
+
+    def run[T](self, work: Coroutine[Any, Any, T], *, timeout: float) -> T:
+        """Run `work` on the shared loop and wait for its result from the calling thread."""
+        future = asyncio.run_coroutine_threadsafe(work, self._loop)
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
+
+
 class OpenAIExtractor:
     """Runs the intake agent with the OpenAI Agents SDK."""
 
@@ -81,6 +110,7 @@ class OpenAIExtractor:
         set_tracing_disabled(True)
         self._max_turns = max_turns
         self._timeout_seconds = timeout_seconds
+        self._loop = AgentLoop()
         self._agent = Agent[IntakeContext](
             name="Intake agent",
             instructions=INSTRUCTIONS,
@@ -111,7 +141,9 @@ class OpenAIExtractor:
     def extract(self, data: bytes, document: DocumentPages) -> AgentExtraction:
         context = IntakeContext(data=data, document=document)
         try:
-            return asyncio.run(self._run(context))
+            return self._loop.run(
+                self._run(context), timeout=self._timeout_seconds + RESULT_GRACE_SECONDS
+            )
         except TimeoutError as exc:
             raise IntakeAgentError(
                 "agent_timeout", "Reading the document took too long. Try again."
@@ -124,4 +156,10 @@ class OpenAIExtractor:
             logger.error("agent run failed type=%s", type(exc).__name__)
             raise IntakeAgentError(
                 "agent_failed", "The AI service could not read the document. Try again."
+            ) from exc
+        except Exception as exc:
+            # Anything else from the agent run is reported the same way, never as a crash.
+            logger.error("agent run crashed type=%s", type(exc).__name__)
+            raise IntakeAgentError(
+                "agent_failed", "The document could not be read. Try again."
             ) from exc

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
 from app.api.envelope import ApiResponse, fail, ok
@@ -35,7 +35,26 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
-    # CORS is added last so it wraps everything, and error replies keep their CORS headers.
+
+    @app.middleware("http")
+    async def unexpected_error(request: Request, call_next) -> Response:
+        """Turn any unhandled error into the standard error reply.
+
+        This runs inside the CORS middleware. Without it a 500 reply has no CORS headers, and
+        a browser then reports "cannot reach the server" and hides the real status.
+        """
+        try:
+            return await call_next(request)
+        except Exception as exc:
+            # Only the error type and place are logged. The message can hold patient data.
+            frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+            place = f"{frame.filename}:{frame.lineno}" if frame else "unknown"
+            logger.error("unhandled error type=%s at=%s", type(exc).__name__, place)
+            return JSONResponse(
+                status_code=500, content=fail("Internal server error.").model_dump()
+            )
+
+    # CORS is added last, so it is the outermost layer and every reply gets its headers.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -54,14 +73,6 @@ def create_app() -> FastAPI:
             for err in exc.errors()
         )
         return JSONResponse(status_code=422, content=fail(problems).model_dump())
-
-    @app.exception_handler(Exception)
-    async def unexpected_error(_: Request, exc: Exception) -> JSONResponse:
-        # Only the error type and place are logged. The message can hold patient data.
-        frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
-        place = f"{frame.filename}:{frame.lineno}" if frame else "unknown"
-        logger.error("unhandled error type=%s at=%s", type(exc).__name__, place)
-        return JSONResponse(status_code=500, content=fail("Internal server error.").model_dump())
 
     @app.get("/health", response_model=ApiResponse[dict[str, str]], tags=["system"])
     def health() -> ApiResponse[dict[str, str]]:
