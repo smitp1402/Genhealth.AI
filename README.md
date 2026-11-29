@@ -24,6 +24,8 @@ curl --form "file=@order.pdf;type=application/pdf" \
 
 In the API docs, register with `POST /api/auth/register`, then press **Authorize** and enter the same email (as username) and password.
 
+**Fastest way to try the web app:** click **Start**, then **Try the demo without an account**. You get a new, separate demo user with an empty order list (`POST /api/auth/demo`).
+
 ### See that each user has their own orders
 
 1. Open the web app, create an account for user A and upload a PDF. It shows in the workbench.
@@ -162,6 +164,7 @@ The agent has no tool that writes data, and it is told to report a value exactly
 
 - `GET /health` (public)
 - `POST /api/auth/register`, `POST /api/auth/login`: return an access token
+- `POST /api/auth/demo`: creates a new demo user and returns its token
 - `GET /api/auth/me`
 
 The endpoints below need `Authorization: Bearer <token>` and only ever return the caller's own orders:
@@ -184,7 +187,7 @@ docker compose up -d db
 cd backend && uv run pytest --cov=app
 ```
 
-- **Result:** 203 passed, 1 skipped (measured on 2026-11-29).
+- **Result:** 206 passed, 1 skipped (measured on 2026-11-29).
 - **Covered:** validation rules, evidence checks, PDF handling (digital, scanned, mixed, blank pages, bad files), the orders API, authentication and per-user isolation (no token, forged token, expired token, another user's order), the upload API with the fake reader, agent tools and agent failures, and regression tests for every defect found in code review.
 - **Skipped by default:** one test that runs the real model on a sample fax. Run it with `RUN_REAL_AGENT=1`.
 - **Frontend:** type check, lint and build pass. There are no frontend unit tests.
