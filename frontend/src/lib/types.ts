@@ -32,6 +32,23 @@ export interface FieldResult {
   source: "document" | "manual";
 }
 
+export interface OrderItem {
+  code: string;
+  description: string | null;
+  side: string | null;
+  quantity: number | null;
+  page: number;
+  /** True when the code was found in the page's text layer; false on scanned pages. */
+  verified: boolean;
+}
+
+export interface Diagnosis {
+  code: string;
+  description: string | null;
+  page: number;
+  verified: boolean;
+}
+
 export type OrderValues = Record<FieldName, string | null>;
 
 export interface Order extends OrderValues {
@@ -41,6 +58,8 @@ export interface Order extends OrderValues {
   reviewed_at: string | null;
   fields: Partial<Record<FieldName, FieldResult>>;
   issues: string[];
+  items: OrderItem[] | null;
+  diagnoses: Diagnosis[] | null;
   source_filename: string | null;
   page_count: number | null;
   created_at: string;

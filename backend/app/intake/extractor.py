@@ -14,6 +14,8 @@ EMPTY_EXTRACTION = AgentExtraction(
     patient_dob=EMPTY_FIELD,
     provider_name=EMPTY_FIELD,
     provider_npi=EMPTY_FIELD,
+    items=[],
+    diagnoses=[],
 )
 
 

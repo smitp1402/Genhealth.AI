@@ -66,6 +66,30 @@ class ExtractedField(BaseModel):
     other_values: list[OtherValue]
 
 
+class ExtractedItem(BaseModel):
+    """One row of the ordered-items table, exactly as written."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # The product code, for example an HCPCS code such as "L3020".
+    code: str | None
+    description: str | None
+    side: str | None
+    quantity: int | None
+    page: int | None
+
+
+class ExtractedDiagnosis(BaseModel):
+    """One diagnosis line, exactly as written."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # The diagnosis code, for example an ICD-10 code such as "M19.071".
+    code: str | None
+    description: str | None
+    page: int | None
+
+
 class AgentExtraction(BaseModel):
     """The agent's output contract. It is a proposal: code checks it before anything is saved."""
 
@@ -76,3 +100,5 @@ class AgentExtraction(BaseModel):
     patient_dob: ExtractedField
     provider_name: ExtractedField
     provider_npi: ExtractedField
+    items: list[ExtractedItem]
+    diagnoses: list[ExtractedDiagnosis]

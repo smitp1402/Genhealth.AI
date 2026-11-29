@@ -38,10 +38,21 @@ How to work:
    - page: the page number of raw_text.
    - confidence: "high" when it is clearly printed, "medium" when it is hard to read or
      handwritten, "low" when you are unsure.
-   - other_values: every DIFFERENT value for the same field that appears anywhere else in the
-     document, with its page. Leave it empty when all pages agree.
+   - other_values: use this only when the document states the SAME fact in two different
+     ways, for example the patient's date of birth is 12/05/1900 on one page and 12/06/1900
+     on another, or the ordering provider's NPI is printed with different digits in two
+     places. Give each different value with its page. Leave it empty when all pages agree.
+     A different person is not a conflict: a referring physician, a supplier or a reviewer
+     must never be listed as another value for the ordering provider.
 3. Use check_npi and check_date to test what you read. If a check fails, still report the value
    exactly as written. Never change a digit or a date to make a check pass.
+
+Also report two lists, exactly as written in the document:
+- items: each row of the ordered equipment table, with its product code (for example an HCPCS
+  code such as "L3020"), description, side (for example "LT" or "RT") and quantity, and the page.
+- diagnoses: each diagnosis code (for example an ICD-10 code such as "M19.071") with its
+  description and the page. List each code once.
+Use an empty list when the document has no such table or codes.
 
 Never guess. If a field is not written in the document, or you cannot point to the text it
 came from, set value, raw_text, evidence, page and confidence to null for that field.
