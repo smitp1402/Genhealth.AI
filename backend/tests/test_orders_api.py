@@ -172,3 +172,12 @@ def test_confirm_does_not_change_incomplete_status(client: TestClient) -> None:
 
 def test_confirm_missing_order_returns_404(client: TestClient) -> None:
     assert client.post(f"/api/orders/{uuid.uuid4()}/confirm").status_code == 404
+
+
+def test_npi_with_wrong_check_digit_is_kept_and_order_is_incomplete(client: TestClient) -> None:
+    order = create(client, {**COMPLETE_ORDER, "provider_npi": "9182734556"})
+
+    assert order["status"] == "incomplete"
+    assert order["provider_npi"] == "9182734556"
+    assert order["fields"]["provider_npi"]["status"] == "invalid"
+    assert "check digit" in order["fields"]["provider_npi"]["reasons"][0]

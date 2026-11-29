@@ -40,3 +40,39 @@ class FieldResult(BaseModel):
     status: FieldStatus
     reasons: tuple[str, ...] = ()
     source: FieldSource
+
+
+class OtherValue(BaseModel):
+    """A different value for the same field, seen somewhere else in the document."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: str
+    page: int | None
+
+
+class ExtractedField(BaseModel):
+    """What the agent reports for one field. Every key is required; unknown ones are null."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: str | None
+    # The exact text the value was read from, copied from the document.
+    raw_text: str | None
+    # The label or nearby text that shows which field this is.
+    evidence: str | None
+    page: int | None
+    confidence: Confidence | None
+    other_values: list[OtherValue]
+
+
+class AgentExtraction(BaseModel):
+    """The agent's output contract. It is a proposal: code checks it before anything is saved."""
+
+    model_config = ConfigDict(frozen=True)
+
+    patient_first_name: ExtractedField
+    patient_last_name: ExtractedField
+    patient_dob: ExtractedField
+    provider_name: ExtractedField
+    provider_npi: ExtractedField

@@ -17,13 +17,9 @@ def _as_text(value: Any) -> str | None:
 
 def manual_field(name: FieldName, value: Any) -> FieldResult:
     """A field typed by a person: it has no document evidence and no confidence level."""
-    text = _as_text(value)
-    status, reasons = check_value(name, text)
+    check = check_value(name, _as_text(value))
     return FieldResult(
-        value=text if status != "missing" else None,
-        status=status,
-        reasons=reasons,
-        source="manual",
+        value=check.value, status=check.status, reasons=check.reasons, source="manual"
     )
 
 
