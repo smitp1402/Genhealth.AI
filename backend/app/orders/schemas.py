@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from app.intake.schemas import FieldResult, OrderStatus
+from app.intake.schemas import FieldResult, OrderStatus, ReviewState
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 ProviderName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -38,6 +38,8 @@ class OrderOut(BaseModel):
 
     id: uuid.UUID
     status: OrderStatus
+    review_state: ReviewState
+    reviewed_at: datetime | None
     patient_first_name: str | None
     patient_last_name: str | None
     patient_dob: date | None

@@ -24,6 +24,7 @@ Confidence = Literal["high", "medium", "low"]
 FieldStatus = Literal["ok", "missing", "invalid", "conflict", "unsupported"]
 FieldSource = Literal["document", "manual"]
 OrderStatus = Literal["valid", "incomplete"]
+ReviewState = Literal["pending", "confirmed"]
 
 
 class FieldResult(BaseModel):

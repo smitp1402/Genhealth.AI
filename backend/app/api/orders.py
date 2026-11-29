@@ -11,7 +11,7 @@ from app.db import get_session
 from app.orders.models import Order
 from app.orders.repository import OrderRepository
 from app.orders.schemas import OrderCreate, OrderOut, OrderUpdate
-from app.orders.service import apply_update, build_order
+from app.orders.service import apply_update, build_order, confirm_review
 
 MAX_PAGE_SIZE = 100
 DEFAULT_PAGE_SIZE = 20
@@ -65,6 +65,13 @@ def update_order(
 ) -> ApiResponse[OrderOut]:
     """Correct fields. Only the fields in the body change; the status is computed again."""
     order = apply_update(_find_or_404(repository, order_id), payload)
+    return ok(OrderOut.model_validate(repository.save(order)))
+
+
+@router.post("/{order_id}/confirm", response_model=ApiResponse[OrderOut])
+def confirm_order(order_id: uuid.UUID, repository: Repository) -> ApiResponse[OrderOut]:
+    """Mark the order as checked by a person. Failed checks stay failed."""
+    order = confirm_review(_find_or_404(repository, order_id))
     return ok(OrderOut.model_validate(repository.save(order)))
 
 

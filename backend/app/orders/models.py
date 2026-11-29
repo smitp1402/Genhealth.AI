@@ -15,7 +15,11 @@ class Order(Base):
     __tablename__ = "orders"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Decided by code from the field checks: "valid" or "incomplete".
     status: Mapped[str] = mapped_column(String(20), index=True)
+    # Decided by a person: "pending" until someone has checked the order, then "confirmed".
+    review_state: Mapped[str] = mapped_column(String(20), index=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     patient_first_name: Mapped[str | None] = mapped_column(String(100))
     patient_last_name: Mapped[str | None] = mapped_column(String(100))

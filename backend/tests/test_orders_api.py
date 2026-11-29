@@ -150,3 +150,25 @@ def test_delete_order_removes_it(client: TestClient) -> None:
 
 def test_delete_missing_order_returns_404(client: TestClient) -> None:
     assert client.delete(f"/api/orders/{uuid.uuid4()}").status_code == 404
+
+
+def test_order_created_by_hand_is_confirmed(client: TestClient) -> None:
+    order = create(client, COMPLETE_ORDER)
+
+    assert order["review_state"] == "confirmed"
+    assert order["reviewed_at"] is not None
+
+
+def test_confirm_does_not_change_incomplete_status(client: TestClient) -> None:
+    created = create(client, {**COMPLETE_ORDER, "provider_npi": None})
+
+    response = client.post(f"/api/orders/{created['id']}/confirm")
+
+    order = response.json()["data"]
+    assert response.status_code == 200
+    assert order["review_state"] == "confirmed"
+    assert order["status"] == "incomplete"
+
+
+def test_confirm_missing_order_returns_404(client: TestClient) -> None:
+    assert client.post(f"/api/orders/{uuid.uuid4()}/confirm").status_code == 404
