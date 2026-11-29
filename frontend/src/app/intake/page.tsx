@@ -44,10 +44,15 @@ export default function IntakePage() {
       const order = await uploadOrderWithSteps(file, (message) =>
         setSteps((current) => [...current, message]),
       );
-      setSteps((current) => [...current, "Done. Opening the review screen"]);
       router.push(`/orders/review?id=${encodeURIComponent(order.id)}`);
+      // Leave a clean page behind. The browser can keep this page in memory and show it again
+      // on "back"; without this it came back still busy, with the finished steps on it.
+      setFile(null);
+      setSteps([]);
+      if (inputRef.current) inputRef.current.value = "";
     } catch (caught: unknown) {
       setError(errorMessage(caught));
+    } finally {
       setIsUploading(false);
     }
   }

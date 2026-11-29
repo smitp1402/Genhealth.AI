@@ -27,8 +27,11 @@ export default function NewOrderPage() {
     try {
       const order = await createOrder(toOrderValues(form));
       router.push(`/orders/review?id=${encodeURIComponent(order.id)}`);
+      // Leave a clean form behind, in case the browser shows this page again on "back".
+      setForm(EMPTY_FORM);
     } catch (caught: unknown) {
       setError(errorMessage(caught));
+    } finally {
       setIsSaving(false);
     }
   }
