@@ -68,7 +68,7 @@ export function FieldEditor({ name, value, onChange, disabled, result, changed }
             <figure className="border-l-2 border-primary/40 pl-3">
               <blockquote className="break-words font-mono">{result.raw_text}</blockquote>
               <figcaption className="mt-1 text-muted-foreground">
-                {fromDocument ? "Read from the document" : "First read from the document as"}
+                {fromDocument ? "Read from the document" : "Originally read from the document"}
                 {result.page !== null ? `, page ${result.page}` : ""}
                 {result.evidence ? ` (${result.evidence})` : ""}
               </figcaption>
