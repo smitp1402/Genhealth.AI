@@ -1,0 +1,57 @@
+# Local stack: database, API and web app.
+# Ports are bound to 127.0.0.1 and can be changed in .env (API_PORT, WEB_PORT, DB_PORT).
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: intake
+      POSTGRES_PASSWORD: intake
+      POSTGRES_DB: intake
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intake -d intake"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://intake:intake@db:5432/intake
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-3010}
+      INTAKE_EXTRACTOR: ${INTAKE_EXTRACTOR:-fake}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_AGENTS_DISABLE_TRACING: "1"
+      PORT: "8000"
+    ports:
+      - "127.0.0.1:${API_PORT:-8020}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8020}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3010}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
