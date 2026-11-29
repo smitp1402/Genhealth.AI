@@ -3,14 +3,23 @@
 1. File validation and PDF preprocessing (`load_document`).
 2. The agent reads the document and proposes values (`Extractor.extract`).
 3. Evidence verification, consistency and the fixed rules (`evaluate_extraction`).
-4. Code decides the order status and builds the order to save.
+4. Scanned pages are read a second time, independently; a value counts only when both
+   readings agree (`Extractor.second_reading`, `apply_second_reading`).
+5. Code decides the order status and builds the order to save.
 """
 
 import logging
 import time
 
-from app.intake.evaluation import Evaluation, PageText, evaluate_extraction, evaluate_lines
-from app.intake.extractor import Extractor
+from app.intake.evaluation import (
+    Evaluation,
+    PageText,
+    apply_second_reading,
+    evaluate_extraction,
+    evaluate_lines,
+    pages_needing_second_reading,
+)
+from app.intake.extractor import Extractor, IntakeAgentError
 from app.intake.pdf import load_document
 from app.orders.models import Order
 from app.orders.service import order_columns
@@ -18,6 +27,7 @@ from app.orders.service import order_columns
 logger = logging.getLogger("intake.pipeline")
 
 NO_READABLE_PAGE_ISSUE = "document: every page is blank"
+MAX_SECOND_READING_PAGES = 4
 
 
 def _order_columns(evaluation: Evaluation) -> dict[str, object]:
@@ -45,7 +55,23 @@ def run_intake(
         for page in document.pages
     ]
     evaluation = evaluate_extraction(extraction, pages)
-    items, diagnoses = evaluate_lines(extraction.items, extraction.diagnoses, pages)
+
+    confirmed_codes: list[str] | None = None
+    recheck = pages_needing_second_reading(
+        evaluation, extraction.items, extraction.diagnoses, pages
+    )[:MAX_SECOND_READING_PAGES]
+    if recheck:
+        try:
+            second = extractor.second_reading(data, document, recheck)
+        except IntakeAgentError:
+            # Fail safe: without a second reading, nothing from a scan is accepted.
+            logger.warning("second reading failed; scanned values are flagged")
+            second = None
+        evaluation = apply_second_reading(evaluation, second, pages)
+        confirmed_codes = [*second.item_codes, *second.diagnosis_codes] if second else []
+    items, diagnoses = evaluate_lines(
+        extraction.items, extraction.diagnoses, pages, confirmed_codes=confirmed_codes
+    )
     issues = list(evaluation.issues)
     if not document.readable_pages:
         issues.append(NO_READABLE_PAGE_ISSUE)

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from agents import RunContextWrapper, ToolOutputImage, function_tool
 
-from app.intake.pdf import DocumentPages, render_page_png
+from app.intake.pdf import ROTATIONS, DocumentPages, render_page_png
 from app.intake.rules import check_value, parse_date
 
 MAX_SEARCH_MATCHES = 10
@@ -45,10 +45,12 @@ def page_text(context: IntakeContext, page: int) -> str:
     return info.text
 
 
-def page_image(context: IntakeContext, page: int) -> ToolOutputImage | str:
+def page_image(context: IntakeContext, page: int, rotate: int = 0) -> ToolOutputImage | str:
     if error := _page_error(context.document, page):
         return error
-    png = render_page_png(context.data, page)
+    if rotate not in ROTATIONS:
+        return "rotate must be 0, 90, 180 or 270."
+    png = render_page_png(context.data, page, rotate=rotate)
     encoded = base64.b64encode(png).decode("ascii")
     return ToolOutputImage(image_url=f"data:image/png;base64,{encoded}", detail="high")
 
@@ -102,9 +104,13 @@ def get_page_text(context: Context, page: int) -> str:
 
 
 @function_tool
-def view_page(context: Context, page: int) -> ToolOutputImage | str:
-    """Return the image of one page, for scanned pages and handwriting. Pages start at 1."""
-    return page_image(context.context, page)
+def view_page(context: Context, page: int, rotate: int) -> ToolOutputImage | str:
+    """Return the image of one page, for scanned pages and handwriting. Pages start at 1.
+
+    Use rotate=0 first. If the text is sideways or upside down, call again with rotate set to
+    90, 180 or 270 (degrees clockwise) until the text is upright, and read that version.
+    """
+    return page_image(context.context, page, rotate)
 
 
 @function_tool

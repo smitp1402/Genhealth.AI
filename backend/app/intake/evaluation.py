@@ -6,7 +6,7 @@ confidence level. The agent's own opinion never decides a status.
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -22,10 +22,21 @@ from app.intake.schemas import (
     FieldName,
     FieldResult,
     OrderStatus,
+    SecondReading,
 )
 
 SCANNED_PAGE_REASON = (
     "Read from a scanned page; the source text could not be checked independently."
+)
+SECOND_READING_AGREES = "Read from a scanned page; a second, independent reading agrees."
+SECOND_READING_FAILED = "Read from a scanned page; a second reading could not be made."
+SECOND_READING_EMPTY = "A second reading of the page did not find this value."
+PAGE_DISPUTED = "Two readings of this page disagree on other values, so this page is not reliable."
+# Words that are not part of who a person is. Two readings of a name agree when the remaining
+# words match, so "Q. Lovelace", "Lovelace Jr." and "Lovelace" are one last name.
+NAME_EXTRAS = frozenset(
+    {"dr", "md", "do", "np", "pa", "dpm", "dds", "phd", "rn", "aprn", "fnp", "dnp", "pac"}
+    | {"mr", "mrs", "ms", "miss", "jr", "sr", "ii", "iii", "iv"}
 )
 MAX_LINES = 50
 MAX_TEXT_CHARS = 500
@@ -232,8 +243,19 @@ def evaluate_lines(
     items: Sequence[ExtractedItem],
     diagnoses: Sequence[ExtractedDiagnosis],
     pages: Sequence[PageText],
+    *,
+    confirmed_codes: Collection[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Check the ordered items and the diagnosis codes. A line without evidence is not saved."""
+    """Check the ordered items and the diagnosis codes. A line without evidence is not saved.
+
+    `confirmed_codes` are the codes a second reading found. When it is given, a line from a
+    scanned page is kept only if its code is among them.
+    """
+    confirmed = None if confirmed_codes is None else {_loose(code) for code in confirmed_codes}
+
+    def is_confirmed(code: str, verified: bool) -> bool:
+        return verified or confirmed is None or _loose(code) in confirmed
+
     checked_items: list[dict[str, Any]] = []
     seen_items: set[tuple[str, str, str]] = set()
     for item in items[:MAX_LINES]:
@@ -242,7 +264,7 @@ def evaluate_lines(
             continue
         code, page, verified = checked
         key = (_loose(code), _loose(_clean(item.side)), _loose(_clean(item.description)))
-        if key in seen_items:
+        if key in seen_items or not is_confirmed(code, verified):
             continue
         seen_items.add(key)
         quantity = item.quantity if item.quantity is not None and item.quantity > 0 else None
@@ -264,6 +286,8 @@ def evaluate_lines(
         if checked is None or _loose(checked[0]) in seen_codes:
             continue
         code, page, verified = checked
+        if not is_confirmed(code, verified):
+            continue
         seen_codes.add(_loose(code))
         checked_diagnoses.append(
             {
@@ -274,3 +298,105 @@ def evaluate_lines(
             }
         )
     return checked_items, checked_diagnoses
+
+
+def _name_words(text: str) -> list[str]:
+    """The words of a name that identify the person: no initials, titles or suffixes."""
+    return [word for word in _tokens(text) if len(word) > 1 and word not in NAME_EXTRAS]
+
+
+def _readings_agree(name: FieldName, first: str, second: str | None, today: date) -> bool:
+    other = _clean(second)
+    if not other:
+        return False
+    if name in ("patient_dob", "provider_npi"):
+        return _comparable(name, first, today) == _comparable(name, other, today)
+    a, b = _name_words(first), _name_words(other)
+    if not a or not b:
+        return False
+    if name == "provider_name":
+        # A full name can be written "Grace Hopper" or "Hopper, Grace": same words, any order.
+        return sorted(a) == sorted(b)
+    return a == b
+
+
+def _with_second_reading(
+    name: FieldName, field: FieldResult, second: SecondReading | None, today: date
+) -> FieldResult:
+    other_reasons = tuple(reason for reason in field.reasons if reason != SCANNED_PAGE_REASON)
+    if second is None:
+        problem = SECOND_READING_FAILED
+    elif _readings_agree(name, field.value or "", getattr(second, name), today):
+        return field.model_copy(update={"reasons": (*other_reasons, SECOND_READING_AGREES)})
+    else:
+        other = _clean(getattr(second, name))
+        problem = (
+            f'A second reading of the page gave "{other[:MAX_TEXT_CHARS]}".'
+            if other
+            else SECOND_READING_EMPTY
+        )
+    return field.model_copy(
+        update={"status": "conflict", "confidence": "low", "reasons": (*other_reasons, problem)}
+    )
+
+
+def apply_second_reading(
+    evaluation: Evaluation,
+    second: SecondReading | None,
+    pages: Sequence[PageText],
+    *,
+    today: date | None = None,
+) -> Evaluation:
+    """Accept a value from a scanned page only when a second, independent reading agrees.
+
+    On a scan the first reader supplies both the value and its quote, so a misread agrees with
+    itself. `second` is None when the second reading could not be made; then every value from
+    a scanned page is flagged. Fields from pages with a text layer are left as they are.
+    """
+    today = today or date.today()
+    scanned = {page.number for page in pages if not page.has_reliable_text}
+    fields = {
+        name: _with_second_reading(name, field, second, today)
+        if field.status == "ok" and field.page in scanned
+        else field
+        for name, field in evaluation.fields.items()
+    }
+    # A page the two readers disagree on is not reliable at all: on a badly degraded fax both
+    # can make the same mistake on one value while they differ on the others.
+    disputed_pages = {
+        fields[name].page
+        for name, before in evaluation.fields.items()
+        if before.status == "ok" and fields[name].status == "conflict"
+    }
+    fields = {
+        name: field.model_copy(
+            update={
+                "status": "conflict",
+                "confidence": "low",
+                "reasons": (
+                    *(reason for reason in field.reasons if reason != SECOND_READING_AGREES),
+                    PAGE_DISPUTED,
+                ),
+            }
+        )
+        if field.status == "ok" and field.page in disputed_pages
+        else field
+        for name, field in fields.items()
+    }
+    issues = tuple(
+        f"{name}: {result.status}" for name, result in fields.items() if result.status != "ok"
+    )
+    return Evaluation(fields=fields, status=order_status(fields), issues=issues)
+
+
+def pages_needing_second_reading(
+    evaluation: Evaluation,
+    items: Sequence[ExtractedItem],
+    diagnoses: Sequence[ExtractedDiagnosis],
+    pages: Sequence[PageText],
+) -> list[int]:
+    """Scanned pages that hold a value, an item or a diagnosis from the first reading."""
+    scanned = {page.number for page in pages if not page.has_reliable_text}
+    used = {field.page for field in evaluation.fields.values() if field.value is not None}
+    used |= {line.page for line in (*items, *diagnoses) if _clean(line.code)}
+    return sorted(page for page in used if page in scanned)

@@ -102,3 +102,20 @@ class AgentExtraction(BaseModel):
     provider_npi: ExtractedField
     items: list[ExtractedItem]
     diagnoses: list[ExtractedDiagnosis]
+
+
+class SecondReading(BaseModel):
+    """A second, independent reading of scanned pages, made without seeing the first one.
+
+    A value read from a scanned page is accepted only when this reading agrees with it.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    patient_first_name: str | None
+    patient_last_name: str | None
+    patient_dob: str | None
+    provider_name: str | None
+    provider_npi: str | None
+    item_codes: list[str]
+    diagnosis_codes: list[str]

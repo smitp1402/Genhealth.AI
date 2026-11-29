@@ -26,3 +26,6 @@ samples/
 .claude/
 .coverage
 htmlcov/
+
+# Local evaluation files (generated test PDFs and results)
+eval/

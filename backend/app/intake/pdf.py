@@ -153,8 +153,19 @@ def load_document(data: bytes, *, max_bytes: int, max_pages: int) -> DocumentPag
     return DocumentPages(pages=pages)
 
 
-def render_page_png(data: bytes, page_number: int, *, dpi: int = DEFAULT_RENDER_DPI) -> bytes:
-    """Render one page (numbered from 1) as a grayscale PNG."""
+ROTATIONS = (0, 90, 180, 270)
+
+
+def render_page_png(
+    data: bytes, page_number: int, *, dpi: int = DEFAULT_RENDER_DPI, rotate: int = 0
+) -> bytes:
+    """Render one page (numbered from 1) as a grayscale PNG.
+
+    `rotate` turns the picture clockwise by 0, 90, 180 or 270 degrees, for pages that were
+    scanned sideways or upside down.
+    """
+    if rotate not in ROTATIONS:
+        raise ValueError("rotate must be 0, 90, 180 or 270.")
     with _PDFIUM_LOCK:
         pdf = _open(data)
         try:
@@ -164,6 +175,9 @@ def render_page_png(data: bytes, page_number: int, *, dpi: int = DEFAULT_RENDER_
             image = page.render(scale=_render_scale(page, dpi)).to_pil().convert("L")
         finally:
             pdf.close()
+    if rotate:
+        # Pillow turns counter-clockwise, so the angle is negated.
+        image = image.rotate(-rotate, expand=True, fillcolor=255)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
