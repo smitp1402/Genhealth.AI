@@ -8,12 +8,27 @@ A small service that reads a faxed medical equipment order (PDF), extracts five 
 - **API:** https://backend-production-318d5418.up.railway.app
 - **API docs (try every endpoint here):** https://backend-production-318d5418.up.railway.app/docs
 
-Upload a PDF with `curl`:
+Every order endpoint needs a signed-in user. Create an account, then upload a PDF with `curl`:
 
 ```bash
+API=https://backend-production-318d5418.up.railway.app
+
+# 1. Create an account (or use /api/auth/login for an existing one). The reply holds a token.
+curl -s -X POST $API/api/auth/register -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"at-least-8-characters"}'
+
+# 2. Upload with the token.
 curl --form "file=@order.pdf;type=application/pdf" \
-  https://backend-production-318d5418.up.railway.app/api/orders/upload
+  -H "Authorization: Bearer <access_token>" $API/api/orders/upload
 ```
+
+In the API docs, register with `POST /api/auth/register`, then press **Authorize** and enter the same email (as username) and password.
+
+### See that each user has their own orders
+
+1. Open the web app, create an account for user A and upload a PDF. It shows in the workbench.
+2. Sign out (top right) and create an account for user B. The workbench is empty.
+3. With user B's token, ask the API for user A's order ID: the answer is `404 Order not found`.
 
 ## What it extracts
 
@@ -36,7 +51,7 @@ You need Docker, or Python 3.12+ with [uv](https://docs.astral.sh/uv/) and Node 
    cp .env.example .env
    ```
 
-2. In `.env`, set `OPENAI_API_KEY` and `INTAKE_EXTRACTOR=openai`. With `INTAKE_EXTRACTOR=fake` the app runs without a key and returns empty fields.
+2. In `.env`, set `JWT_SECRET` to a long random value (the file shows a command that makes one). Then set `OPENAI_API_KEY` and `INTAKE_EXTRACTOR=openai`. With `INTAKE_EXTRACTOR=fake` the app runs without a key and returns empty fields.
 
 3. Start everything:
 
@@ -61,6 +76,7 @@ cd frontend && npm install && npm run dev -- --port 3010
 ## Tech stack
 
 - **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, Alembic
+- **Authentication:** email and password, Argon2 password hashes, signed JWT access tokens
 - **Agent:** OpenAI Agents SDK, one agent with five read-only tools
 - **PDF:** pypdfium2
 - **Database:** PostgreSQL
@@ -73,6 +89,7 @@ cd frontend && npm install && npm run dev -- --port 3010
 - **An agent with tools, not one model call.** Tools let it look at pages one by one and test what it reads. It costs several model calls per document.
 - **Two order statuses.** `valid` or `incomplete`. A missing field and a failed check both give `incomplete`; the per-field status says which.
 - **pypdfium2, not PyMuPDF.** PyMuPDF is easier to use but has an AGPL license.
+- **Built-in authentication, not a hosted service.** Reviewers can get a token with one `curl` call or the Authorize button in the API docs. A hosted sign-in service has more features (password reset, social login) but needs a browser sign-in to get a token.
 - **JSON column for field results.** Simple to store and return; harder to query by field than a separate table.
 - **Processing inside the upload request.** No queue to run. A page limit and a timeout keep requests short.
 
@@ -124,6 +141,7 @@ The agent has no tool that writes data, and it is told to report a value exactly
 **From the brief**
 
 - CRUD on orders, saved in PostgreSQL
+- Authentication: every order belongs to the user who created it, and nobody else can read, change or delete it
 - PDF upload that extracts the five fields from digital, scanned, mixed and multi-page PDFs
 - Checks before saving, and `null` for missing fields
 - Public deployment with a working upload endpoint
@@ -140,7 +158,12 @@ The agent has no tool that writes data, and it is told to report a value exactly
 
 ## API
 
-- `GET /health`
+- `GET /health` (public)
+- `POST /api/auth/register`, `POST /api/auth/login`: return an access token
+- `GET /api/auth/me`
+
+The endpoints below need `Authorization: Bearer <token>` and only ever return the caller's own orders:
+
 - `POST /api/orders/upload`: upload a PDF, get the saved order
 - `POST /api/orders`: create an order by hand
 - `GET /api/orders?page=1&limit=20`
@@ -158,8 +181,8 @@ docker compose up -d db
 cd backend && uv run pytest --cov=app
 ```
 
-- **Result:** 146 passed, 1 skipped, 97% coverage (measured on 2026-11-29).
-- **Covered:** validation rules, evidence checks, PDF handling (digital, scanned, mixed, blank pages, bad files), the orders API, the upload API with the fake reader, agent tools and agent failures, and regression tests for every defect found in code review.
+- **Result:** 172 passed, 1 skipped, 98% coverage (measured on 2026-11-29).
+- **Covered:** validation rules, evidence checks, PDF handling (digital, scanned, mixed, blank pages, bad files), the orders API, authentication and per-user isolation (no token, forged token, expired token, another user's order), the upload API with the fake reader, agent tools and agent failures, and regression tests for every defect found in code review.
 - **Skipped by default:** one test that runs the real model on a sample fax. Run it with `RUN_REAL_AGENT=1`.
 - **Frontend:** type check, lint and build pass. There are no frontend unit tests.
 
@@ -171,13 +194,13 @@ One measured run on the 4-page scanned sample, including items and diagnosis cod
 
 ## Limits and next steps
 
-- **No authentication.** The brief asks for authentication so each user sees only their own orders. This is not built: anyone with the URL can read, change and delete every order. The fastest fix is a token per user and an owner column on orders.
+- **Authentication is basic.** There is no email verification, password reset, server-side sign-out (a token stays valid until it expires, after 12 hours) or limit on sign-in attempts. The web app keeps the token in the browser's local storage.
 - **Scanned pages have no independent evidence check.** The quote cannot be searched in a text layer, so confidence is capped at `medium` and items are marked as scanned. A scanned order can still become `valid` on the agent's reading alone; it stays `pending` until a person confirms it. A second reader (OCR) would close this gap.
 - **Conflicts between pages are reported by the agent.** Code compares the values the agent lists; it does not search every page itself.
 - **No rate limit per client.** Only the number of uploads read at once is limited.
 - **Handwriting is not tested.** The agent can view page images, but no handwritten sample was available.
 - **Only one sample document was tested with the real model.**
-- **No patient data protection for real use.** The pages are sent to the OpenAI API. Real use needs a HIPAA agreement with the provider, authentication and audit logs. Do not upload real patient documents to the demo.
+- **No patient data protection for real use.** The pages are sent to the OpenAI API. Real use needs a HIPAA agreement with the provider and audit logs. Do not upload real patient documents to the demo.
 - **Deploys are manual** (`railway up`), not triggered by a push.
 - **The uploaded PDF is not stored.** Only the extracted data and the quoted evidence are kept.
 
