@@ -8,6 +8,7 @@ import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { DeleteButton } from "@/components/delete-button";
 import { FieldEditor } from "@/components/field-editor";
 import { Notice } from "@/components/notice";
+import { OrderLines } from "@/components/order-lines";
 import { OrderStatusBadge, ReviewBadge } from "@/components/status-badges";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -151,6 +152,8 @@ export function OrderReview({ orderId }: { orderId: string }) {
           />
         ))}
       </div>
+
+      <OrderLines items={order.items} diagnoses={order.diagnoses} />
 
       {actionError ? (
         <Notice tone="error" className="mt-4">

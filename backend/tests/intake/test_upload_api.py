@@ -36,6 +36,8 @@ GOOD_EXTRACTION = AgentExtraction(
     patient_dob=read("03/14/1975", "Patient Date of Birth: 03/14/1975"),
     provider_name=read("Grace Hopper", "Prescriber Name: Grace Hopper MD"),
     provider_npi=read("1234567893", "Prescriber NPI: 1234567893"),
+    items=[],
+    diagnoses=[],
 )
 
 

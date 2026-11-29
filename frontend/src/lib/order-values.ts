@@ -1,5 +1,7 @@
 import { FIELD_NAMES, type FieldName, type Order, type OrderValues } from "@/lib/types";
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 export type FormValues = Record<FieldName, string>;
 
 export const EMPTY_FORM: FormValues = {
@@ -15,9 +17,11 @@ export function formFromOrder(order: Order): FormValues {
   const entries = FIELD_NAMES.map((name) => {
     const saved = order[name];
     if (saved !== null) return [name, saved] as const;
-    // A date that failed its check cannot be shown in a date input; the evidence shows it.
-    const asRead = name === "patient_dob" ? null : order.fields[name]?.value;
-    return [name, asRead ?? ""] as const;
+    // A value that failed its check is not saved in the order, so show what was read.
+    // A date input can only show an ISO date; other text stays visible in the evidence.
+    const asRead = order.fields[name]?.value ?? "";
+    const canShow = name !== "patient_dob" || ISO_DATE.test(asRead);
+    return [name, canShow ? asRead : ""] as const;
   });
   return Object.fromEntries(entries) as FormValues;
 }

@@ -1,5 +1,6 @@
 """Upload route: a PDF goes in, a saved order that awaits review comes out."""
 
+import threading
 from functools import lru_cache
 from typing import Annotated
 
@@ -34,6 +35,12 @@ def _build_extractor(settings: Settings) -> Extractor:
     )
 
 
+@lru_cache
+def _intake_slots(limit: int) -> threading.BoundedSemaphore:
+    """Each upload holds a worker thread and paid model calls, so only a few run at once."""
+    return threading.BoundedSemaphore(limit)
+
+
 def get_extractor(settings: Annotated[Settings, Depends(get_settings)]) -> Extractor:
     return _build_extractor(settings)
 
@@ -54,6 +61,11 @@ def upload_order(
     # Read one byte more than the limit, so an oversized file is refused without loading it all.
     data = file.file.read(settings.max_upload_bytes + 1)
     filename = (file.filename or "")[:MAX_FILENAME_LENGTH] or None
+    slots = _intake_slots(settings.max_concurrent_intakes)
+    if not slots.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503, detail="The service is busy reading other documents. Try again."
+        )
     try:
         order = run_intake(
             data,
@@ -68,4 +80,6 @@ def upload_order(
     except IntakeAgentError as exc:
         code = AGENT_ERROR_STATUS.get(exc.code, status.HTTP_502_BAD_GATEWAY)
         raise HTTPException(status_code=code, detail=exc.message) from exc
+    finally:
+        slots.release()
     return ok(OrderOut.model_validate(repository.save(order)))

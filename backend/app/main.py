@@ -1,12 +1,14 @@
 """FastAPI application: routes, CORS and error handling."""
 
 import logging
+import traceback
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 from app.api.envelope import ApiResponse, fail, ok
 from app.api.orders import router as orders_router
@@ -55,7 +57,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unexpected_error(_: Request, exc: Exception) -> JSONResponse:
-        logger.exception("unhandled error type=%s", type(exc).__name__)
+        # Only the error type and place are logged. The message can hold patient data.
+        frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+        place = f"{frame.filename}:{frame.lineno}" if frame else "unknown"
+        logger.error("unhandled error type=%s at=%s", type(exc).__name__, place)
         return JSONResponse(status_code=500, content=fail("Internal server error.").model_dump())
 
     @app.get("/health", response_model=ApiResponse[dict[str, str]], tags=["system"])

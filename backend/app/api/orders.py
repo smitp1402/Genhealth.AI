@@ -19,7 +19,11 @@ DEFAULT_PAGE_SIZE = 20
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
 
-def get_repository(session: Annotated[Session, Depends(get_session)]) -> OrderRepository:
+# scope="function": the transaction is committed before the response is sent, so a client
+# that reads the order right after creating it always finds it.
+def get_repository(
+    session: Annotated[Session, Depends(get_session, scope="function")],
+) -> OrderRepository:
     return OrderRepository(session)
 
 

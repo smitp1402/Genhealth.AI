@@ -1,6 +1,7 @@
 """PDF handling: file checks, page text, page images and per-page text reliability."""
 
 import io
+import math
 import threading
 from dataclasses import dataclass
 
@@ -22,6 +23,9 @@ BLANK_CHECK_DPI = 36
 DARK_PIXEL_LEVEL = 128
 BLANK_DARK_RATIO = 0.0005
 DEFAULT_RENDER_DPI = 150
+# A letter page at 150 DPI is about 2 million pixels. A PDF can declare a huge page, so every
+# render is scaled down to stay under this size.
+MAX_RENDER_PIXELS = 12_000_000
 
 # PDFium is not thread-safe, and FastAPI runs sync routes in a thread pool.
 _PDFIUM_LOCK = threading.Lock()
@@ -76,8 +80,18 @@ def _image_coverage(page: pdfium.PdfPage) -> float:
     return min(largest / page_area, 1.0)
 
 
+def _render_scale(page: pdfium.PdfPage, dpi: int) -> float:
+    """The scale for `dpi`, reduced when the page would be larger than MAX_RENDER_PIXELS."""
+    scale = dpi / POINTS_PER_INCH
+    width, height = page.get_size()
+    pixels = width * height * scale * scale
+    if pixels > MAX_RENDER_PIXELS:
+        scale *= math.sqrt(MAX_RENDER_PIXELS / pixels)
+    return scale
+
+
 def _is_blank(page: pdfium.PdfPage) -> bool:
-    image = page.render(scale=BLANK_CHECK_DPI / POINTS_PER_INCH).to_pil().convert("L")
+    image = page.render(scale=_render_scale(page, BLANK_CHECK_DPI)).to_pil().convert("L")
     histogram = image.histogram()
     dark = sum(histogram[:DARK_PIXEL_LEVEL])
     return dark / max(image.width * image.height, 1) < BLANK_DARK_RATIO
@@ -146,7 +160,8 @@ def render_page_png(data: bytes, page_number: int, *, dpi: int = DEFAULT_RENDER_
         try:
             if not 1 <= page_number <= len(pdf):
                 raise ValueError(f"Page {page_number} does not exist.")
-            image = pdf[page_number - 1].render(scale=dpi / POINTS_PER_INCH).to_pil().convert("L")
+            page = pdf[page_number - 1]
+            image = page.render(scale=_render_scale(page, dpi)).to_pil().convert("L")
         finally:
             pdf.close()
     buffer = io.BytesIO()

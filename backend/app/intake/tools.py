@@ -65,11 +65,11 @@ def search_document(context: IntakeContext, text: str) -> str:
             continue
         haystack = re.sub(r"\s+", " ", info.text)
         for found in re.finditer(re.escape(needle), haystack.casefold()):
+            if len(matches) >= MAX_SEARCH_MATCHES:
+                break
             start = max(found.start() - SNIPPET_RADIUS, 0)
             snippet = haystack[start : found.end() + SNIPPET_RADIUS]
             matches.append(f'page {info.number}: "...{snippet}..."')
-            if len(matches) >= MAX_SEARCH_MATCHES:
-                break
     lines = matches or ["No match in the pages that have a text layer."]
     if scanned:
         pages = ", ".join(str(number) for number in scanned)

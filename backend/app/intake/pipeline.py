@@ -8,12 +8,12 @@
 
 import logging
 import time
-from datetime import date
 
-from app.intake.evaluation import Evaluation, PageText, evaluate_extraction
+from app.intake.evaluation import Evaluation, PageText, evaluate_extraction, evaluate_lines
 from app.intake.extractor import Extractor
 from app.intake.pdf import load_document
 from app.orders.models import Order
+from app.orders.service import order_columns
 
 logger = logging.getLogger("intake.pipeline")
 
@@ -22,15 +22,7 @@ NO_READABLE_PAGE_ISSUE = "document: every page is blank"
 
 def _order_columns(evaluation: Evaluation) -> dict[str, object]:
     """Values for the order's own columns. Only checked values and the NPI as read are kept."""
-    fields = evaluation.fields
-    dob = fields["patient_dob"]
-    return {
-        "patient_first_name": fields["patient_first_name"].value,
-        "patient_last_name": fields["patient_last_name"].value,
-        "patient_dob": date.fromisoformat(dob.value) if dob.status == "ok" else None,
-        "provider_name": fields["provider_name"].value,
-        "provider_npi": fields["provider_npi"].value,
-    }
+    return order_columns(evaluation.fields)
 
 
 def run_intake(
@@ -53,6 +45,7 @@ def run_intake(
         for page in document.pages
     ]
     evaluation = evaluate_extraction(extraction, pages)
+    items, diagnoses = evaluate_lines(extraction.items, extraction.diagnoses, pages)
     issues = list(evaluation.issues)
     if not document.readable_pages:
         issues.append(NO_READABLE_PAGE_ISSUE)
@@ -70,6 +63,8 @@ def run_intake(
         reviewed_at=None,
         fields={name: field.model_dump(mode="json") for name, field in evaluation.fields.items()},
         issues=issues,
+        items=items,
+        diagnoses=diagnoses,
         source_filename=filename,
         page_count=document.page_count,
         **_order_columns(evaluation),

@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     agent_timeout_seconds: int = Field(default=120, ge=5, le=600)
     max_upload_mb: int = Field(default=10, ge=1, le=50)
     max_pages: int = Field(default=20, ge=1, le=100)
+    max_concurrent_intakes: int = Field(default=3, ge=1, le=20)
 
     @field_validator("database_url")
     @classmethod

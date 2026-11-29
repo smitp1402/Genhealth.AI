@@ -64,18 +64,20 @@ export function FieldEditor({ name, value, onChange, disabled, result, changed }
               {reason}
             </p>
           ))}
-          {fromDocument && result.raw_text ? (
+          {result.raw_text ? (
             <figure className="border-l-2 border-primary/40 pl-3">
               <blockquote className="break-words font-mono">{result.raw_text}</blockquote>
               <figcaption className="mt-1 text-muted-foreground">
-                Read from the document
+                {fromDocument ? "Read from the document" : "First read from the document as"}
                 {result.page !== null ? `, page ${result.page}` : ""}
                 {result.evidence ? ` (${result.evidence})` : ""}
               </figcaption>
             </figure>
           ) : null}
           {result.source === "manual" ? (
-            <p className="text-muted-foreground">Entered by a person.</p>
+            <p className="text-muted-foreground">
+              {result.raw_text ? "Corrected by a person." : "Entered by a person."}
+            </p>
           ) : null}
         </div>
       ) : null}

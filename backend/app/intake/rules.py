@@ -14,6 +14,8 @@ NPI_LENGTH = 10
 # The prefix "80840" always adds 24 to the Luhn sum.
 NPI_PREFIX_LUHN_SUM = 24
 MAX_AGE_YEARS = 130
+NPI_PATTERN = re.compile(r"[0-9]{10}")
+NAME_MAX_LENGTH = {"patient_first_name": 100, "patient_last_name": 100, "provider_name": 200}
 
 MONTHS = {
     name: number
@@ -89,7 +91,7 @@ def parse_date(text: str, *, today: date | None = None) -> date | None:
 
 def npi_check_digit_ok(npi: str) -> bool:
     """True when `npi` is 10 digits and its last digit matches the Luhn check digit."""
-    if len(npi) != NPI_LENGTH or not npi.isdigit():
+    if not NPI_PATTERN.fullmatch(npi):
         return False
     total = NPI_PREFIX_LUHN_SUM
     for position, char in enumerate(reversed(npi[:-1])):
@@ -102,7 +104,10 @@ def npi_check_digit_ok(npi: str) -> bool:
     return (10 - total % 10) % 10 == int(npi[-1])
 
 
-def _check_name(value: str) -> ValueCheck:
+def _check_name(value: str, max_length: int) -> ValueCheck:
+    if len(value) > max_length:
+        reason = f"A name longer than {max_length} characters is not accepted."
+        return ValueCheck("invalid", (reason,), value)
     if not any(char.isalpha() for char in value):
         return ValueCheck("invalid", ("A name must contain letters.",), value)
     if any(char.isdigit() for char in value):
@@ -111,6 +116,11 @@ def _check_name(value: str) -> ValueCheck:
 
 
 def _check_dob(value: str, today: date) -> ValueCheck:
+    two_digit_year = US_DATE.match(value)
+    if two_digit_year and len(two_digit_year.group(3)) == 2:
+        # The century would be a guess, and a guess is never saved.
+        reason = "A date of birth needs a four-digit year."
+        return ValueCheck("invalid", (reason,), value)
     parsed = parse_date(value, today=today)
     if parsed is None:
         return ValueCheck("invalid", ("This is not a real calendar date.",), value)
@@ -123,7 +133,7 @@ def _check_dob(value: str, today: date) -> ValueCheck:
 
 
 def _check_npi(value: str) -> ValueCheck:
-    if len(value) != NPI_LENGTH or not value.isdigit():
+    if not NPI_PATTERN.fullmatch(value):
         return ValueCheck("invalid", (f"An NPI has exactly {NPI_LENGTH} digits.",), value)
     if not npi_check_digit_ok(value):
         return ValueCheck("invalid", ("The NPI check digit does not match.",), value)
@@ -139,7 +149,7 @@ def check_value(name: FieldName, value: str | None, *, today: date | None = None
         return _check_dob(text, today or date.today())
     if name == "provider_npi":
         return _check_npi(text)
-    return _check_name(text)
+    return _check_name(text, NAME_MAX_LENGTH[name])
 
 
 def order_status(fields: Mapping[str, FieldResult]) -> OrderStatus:

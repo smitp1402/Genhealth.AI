@@ -154,6 +154,8 @@ def test_evaluate_extraction_returns_all_five_fields_and_incomplete_status() -> 
         patient_dob=field("12/05/1900", "DOB: 12/05/1900", 1),
         provider_name=field("Arjun Raj", "Dr. Arjun Raj", 1),
         provider_npi=MISSING,
+        items=[],
+        diagnoses=[],
     )
 
     evaluation = evaluate_extraction(extraction, PAGES, today=TODAY)
@@ -177,6 +179,8 @@ def test_evaluate_extraction_is_valid_when_every_field_passes() -> None:
         patient_dob=field("12/05/1900", "DOB: 12/05/1900", 1),
         provider_name=field("Arjun Raj", "Dr. Arjun Raj", 1),
         provider_npi=field("1234567893", "Prescriber NPI: 1234567893", 1),
+        items=[],
+        diagnoses=[],
     )
 
     evaluation = evaluate_extraction(extraction, PAGES, today=TODAY)
