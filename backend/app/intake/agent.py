@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import threading
-from collections.abc import Coroutine, Sequence
+from collections.abc import Collection, Coroutine, Sequence
 from typing import Any
 
 from agents import Agent, Runner, set_tracing_disabled
@@ -11,6 +11,7 @@ from agents.exceptions import AgentsException, MaxTurnsExceeded
 from openai import OpenAIError
 
 from app.intake.extractor import IntakeAgentError, Progress
+from app.intake.ocr import DocumentAiOcr, OcrError
 from app.intake.pdf import DocumentPages
 from app.intake.schemas import AgentExtraction, SecondReading
 from app.intake.tools import INTAKE_TOOLS, IntakeContext, view_page
@@ -31,8 +32,11 @@ Fields to report:
 - provider_npi: the NPI printed for that same ordering provider.
 
 How to work:
-1. Look at every non-blank page. Use get_page_text for pages with a text layer and view_page
-   for scanned pages and handwriting. Call view_page with rotate=0 first. If the text is
+1. Look at every non-blank page. Use get_page_text for pages with a text layer or OCR text,
+   and view_page for scanned pages without OCR text and for handwriting. OCR text comes from
+   an OCR engine and can misread digits and letters: look at the page with view_page when a
+   value is hard to trust, above all the NPI, a date or a name.
+   Call view_page with rotate=0 first. If the text is
    sideways or upside down, call it again with rotate 90, 180 or 270 and read the upright one.
 2. For each field give:
    - value: the value itself. Use the name without titles such as "Dr." or "MD".
@@ -91,13 +95,17 @@ leave the code out). Never guess and never complete a value from context.
 """
 
 
-def describe_document(document: DocumentPages) -> str:
+def describe_document(document: DocumentPages, ocr_pages: Collection[int] = ()) -> str:
     lines = [f"The document has {document.page_count} page(s)."]
     for page in document.pages:
         if page.is_blank:
             kind = "blank"
         elif page.has_reliable_text:
             kind = "has a text layer (use get_page_text)"
+        elif page.number in ocr_pages:
+            kind = (
+                "scanned, with OCR text (use get_page_text; check doubtful values with view_page)"
+            )
         else:
             kind = "scanned image (use view_page)"
         lines.append(f"- Page {page.number}: {kind}")
@@ -134,9 +142,17 @@ class AgentLoop:
 class OpenAIExtractor:
     """Runs the intake agent, and a second reader for scanned pages, with the Agents SDK."""
 
-    def __init__(self, *, model: str | None, max_turns: int, timeout_seconds: int) -> None:
+    def __init__(
+        self,
+        *,
+        model: str | None,
+        max_turns: int,
+        timeout_seconds: int,
+        ocr: DocumentAiOcr | None = None,
+    ) -> None:
         # Run data would include patient details, so it is never sent to the tracing service.
         set_tracing_disabled(True)
+        self._ocr = ocr
         self._max_turns = max_turns
         self._timeout_seconds = timeout_seconds
         self._loop = AgentLoop()
@@ -198,11 +214,31 @@ class OpenAIExtractor:
                 "agent_failed", "The document could not be read. Try again."
             ) from exc
 
+    def _ocr_scanned_pages(
+        self, data: bytes, document: DocumentPages, on_progress: Progress | None
+    ) -> dict[int, str]:
+        """OCR text for the scanned pages. Empty when OCR is off or fails; the agent then looks."""
+        if self._ocr is None:
+            return {}
+        scanned = [p.number for p in document.pages if not p.is_blank and not p.has_reliable_text]
+        if not scanned:
+            return {}
+        if on_progress:
+            on_progress("Google Document AI is reading the scanned pages")
+        try:
+            return self._ocr.read_pages(data, scanned)
+        except OcrError:
+            logger.warning("ocr failed; the agent will look at the scanned pages itself")
+            return {}
+
     def extract(
         self, data: bytes, document: DocumentPages, on_progress: Progress | None = None
     ) -> AgentExtraction:
-        context = IntakeContext(data=data, document=document, on_progress=on_progress)
-        prompt = describe_document(document)
+        ocr_text = self._ocr_scanned_pages(data, document, on_progress)
+        context = IntakeContext(
+            data=data, document=document, on_progress=on_progress, ocr_text=ocr_text
+        )
+        prompt = describe_document(document, ocr_text.keys())
         return self._guarded(self._run(self._agent, prompt, context, AgentExtraction))
 
     def second_reading(

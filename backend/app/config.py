@@ -1,5 +1,6 @@
 """Application settings, read once from environment variables."""
 
+import json
 from functools import lru_cache
 from typing import Literal
 
@@ -26,6 +27,13 @@ class Settings(BaseSettings):
     intake_extractor: Literal["openai", "fake"] = "fake"
     openai_api_key: str | None = None
     openai_model: str | None = None
+    # Google Document AI OCR as the second reader of scanned pages. Off while the processor ID
+    # is empty. Credentials come from Application Default Credentials, never from this file.
+    gcp_project_id: str | None = None
+    gcp_location: str = "us"
+    documentai_processor_id: str | None = None
+    # The service-account key as JSON, for hosts without a gcloud login. A secret.
+    gcp_credentials_json: str | None = None
     agent_max_turns: int = Field(default=12, ge=1, le=50)
     agent_timeout_seconds: int = Field(default=120, ge=5, le=600)
     max_upload_mb: int = Field(default=10, ge=1, le=50)
@@ -58,6 +66,13 @@ class Settings(BaseSettings):
             )
         if self.intake_extractor == "openai" and not self.openai_api_key:
             raise RuntimeError("INTAKE_EXTRACTOR=openai needs OPENAI_API_KEY to be set.")
+        if self.documentai_processor_id and not self.gcp_project_id:
+            raise RuntimeError("DOCUMENTAI_PROCESSOR_ID needs GCP_PROJECT_ID to be set.")
+        if self.gcp_credentials_json:
+            try:
+                json.loads(self.gcp_credentials_json)
+            except ValueError as exc:
+                raise RuntimeError("GCP_CREDENTIALS_JSON is not valid JSON.") from exc
 
 
 @lru_cache

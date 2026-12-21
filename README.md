@@ -63,6 +63,8 @@ You need Docker, or Python 3.12+ with [uv](https://docs.astral.sh/uv/) and Node 
 
 4. Open http://localhost:3010 (web app) or http://localhost:8020/docs (API docs).
 
+**Document AI (optional).** To read scans with Google Document AI, create a *Document OCR* processor and set `GCP_PROJECT_ID`, `GCP_LOCATION` and `DOCUMENTAI_PROCESSOR_ID` in `.env`. Locally, sign in with `gcloud auth application-default login`. On a host without `gcloud`, put a service-account key (role *Document AI API User*) in `GCP_CREDENTIALS_JSON`. Leave `DOCUMENTAI_PROCESSOR_ID` empty to turn it off.
+
 The ports can be changed in `.env` (`WEB_PORT`, `API_PORT`, `DB_PORT`).
 
 **Without Docker for the apps** (database still in Docker):
@@ -81,6 +83,7 @@ cd frontend && npm install && npm run dev -- --port 3010
 - **Authentication:** email and password, Argon2 password hashes, signed JWT access tokens
 - **Agent:** OpenAI Agents SDK, one agent with five read-only tools
 - **PDF:** pypdfium2
+- **OCR:** Google Document AI (Document OCR processor), optional
 - **Database:** PostgreSQL
 - **Frontend:** Next.js (TypeScript), Tailwind CSS, shadcn/ui
 - **Hosting:** Railway, Docker
@@ -129,9 +132,10 @@ flowchart TB
 
 1. **File validation:** real PDF, size limit, page limit, not damaged or password protected.
 2. **Preprocessing:** read each page; mark it as text, scanned or blank.
-3. **Agent:** reads text pages with `get_page_text` and scanned pages with `view_page`, which can also turn a page that was scanned sideways or upside down. It also has `find_in_document`, `check_npi` and `check_date`. It returns one fixed Pydantic model.
+3. **OCR (optional):** scanned pages are sent to Google Document AI first. The agent reads that OCR text with `get_page_text`, so Document AI is the first reader of scans.
+   **Agent:** reads text pages with `get_page_text`, scanned pages with their OCR text, and looks at a page with `view_page` when a value is doubtful or no OCR text exists, which can also turn a page that was scanned sideways or upside down. It also has `find_in_document`, `check_npi` and `check_date`. It returns one fixed Pydantic model.
 4. **Evidence verification (code):** the value must match the text it quotes as whole words, and on text pages the quote must be on that page. Otherwise the value becomes `null`. An item or diagnosis code that is not on its text page is dropped.
-5. **Second reading of scanned pages:** a scanned page has no text layer to check against, so a second reader transcribes it again without seeing the first result. A value from a scan passes only when both readings agree. If they differ on any value, the whole page is treated as unreliable and every value from it is flagged. Scanned item and diagnosis codes are kept only when the second reading has them too.
+5. **Second reading of scanned pages:** a scanned page has no text layer to check against, so a second reader looks at the page image and transcribes it again without seeing the first result (a different kind of reader from the OCR text). A value from a scan passes only when both readings agree. If they differ on any value, the whole page is treated as unreliable and every value from it is flagged. Scanned item and diagnosis codes are kept only when the second reading has them too.
 6. **Validation (code):** NPI has 10 digits and a correct check digit; the date of birth is a real date with a four-digit year, not in the future.
 7. **Status (code):** `valid` only when all five fields pass.
 8. **Save:** the order is stored with review state `pending`.
@@ -211,12 +215,12 @@ Measured on the 4-page scanned sample before the second reading was added: 3 mod
 ## Limits and next steps
 
 - **Authentication is basic.** There is no email verification, password reset, server-side sign-out (a token stays valid until it expires, after 12 hours) or limit on sign-in attempts. The web app keeps the token in the browser's local storage.
-- **Scanned pages are checked by a second reading, not by an independent tool.** Both readings come from the same model, so they can make the same mistake; when that happens on every value of a page, a wrong value can still pass. Confidence for scanned values is capped at `medium`. An OCR engine as a third reader would reduce this risk.
+- **Scanned pages are checked by a second reading, not by an independent tool.** Both readings come from the same model, so they can make the same mistake; when that happens on every value of a page, a wrong value can still pass. Confidence for scanned values is capped at `medium`. Document AI OCR is the first reader and the image reader is the second, which makes shared mistakes less likely but not impossible. If Document AI fails, the agent looks at the page itself.
 - **Conflicts between pages are reported by the agent.** Code compares the values the agent lists; it does not search every page itself.
 - **No rate limit per client.** Only the number of uploads read at once is limited.
 - **Real handwriting is not tested.** Only a handwriting-style font was tested; one name was misread and flagged.
 - **Tested documents are one real sample and 14 generated ones.**
-- **No patient data protection for real use.** The pages are sent to the OpenAI API. Real use needs a HIPAA agreement with the provider and audit logs. Do not upload real patient documents to the demo.
+- **No patient data protection for real use.** The pages are sent to the OpenAI API and, when Document AI is on, to Google. Real use needs a HIPAA agreement with the provider and audit logs. Do not upload real patient documents to the demo.
 - **Deploys are manual** (`railway up`), not triggered by a push.
 - **The uploaded PDF is not stored.** Only the extracted data and the quoted evidence are kept.
 

@@ -20,6 +20,7 @@ from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.intake.agent import OpenAIExtractor
 from app.intake.extractor import Extractor, FakeExtractor, IntakeAgentError
+from app.intake.ocr import DocumentAiOcr
 from app.intake.pdf import IntakeFileError
 from app.intake.pipeline import run_intake
 from app.orders.repository import OrderRepository
@@ -39,10 +40,19 @@ def _build_extractor(settings: Settings) -> Extractor:
     if settings.intake_extractor == "fake":
         return FakeExtractor()
     set_default_openai_key(settings.openai_api_key, use_for_tracing=False)
+    ocr = None
+    if settings.documentai_processor_id and settings.gcp_project_id:
+        ocr = DocumentAiOcr(
+            project_id=settings.gcp_project_id,
+            location=settings.gcp_location,
+            processor_id=settings.documentai_processor_id,
+            credentials_json=settings.gcp_credentials_json,
+        )
     return OpenAIExtractor(
         model=settings.openai_model,
         max_turns=settings.agent_max_turns,
         timeout_seconds=settings.agent_timeout_seconds,
+        ocr=ocr,
     )
 
 

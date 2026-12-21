@@ -6,8 +6,8 @@ document or runs a fixed rule. What is saved is decided later, in code.
 
 import base64
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 
 from agents import RunContextWrapper, ToolOutputImage, function_tool
 
@@ -28,6 +28,8 @@ class IntakeContext:
     on_progress: Callable[[str], None] | None = None
     # Put in front of each message, for example "Second reading: ".
     progress_prefix: str = ""
+    # OCR text of scanned pages, by page number. Not a text layer: it can contain misreads.
+    ocr_text: Mapping[int, str] = field(default_factory=dict)
 
     def tell(self, message: str) -> None:
         if self.on_progress is not None:
@@ -50,6 +52,9 @@ def page_text(context: IntakeContext, page: int) -> str:
     if info.is_blank:
         return f"Page {page} is blank."
     if not info.has_reliable_text:
+        ocr = context.ocr_text.get(page)
+        if ocr is not None:
+            return f"OCR text of scanned page {page} (may contain misreads):\n{ocr}"
         return f"Page {page} is a scan with no reliable text layer. Use view_page({page})."
     return info.text
 
@@ -71,10 +76,11 @@ def search_document(context: IntakeContext, text: str) -> str:
     matches: list[str] = []
     scanned: list[int] = []
     for info in context.document.readable_pages:
-        if not info.has_reliable_text:
+        text = info.text if info.has_reliable_text else context.ocr_text.get(info.number)
+        if text is None:
             scanned.append(info.number)
             continue
-        haystack = re.sub(r"\s+", " ", info.text)
+        haystack = re.sub(r"\s+", " ", text)
         for found in re.finditer(re.escape(needle), haystack.casefold()):
             if len(matches) >= MAX_SEARCH_MATCHES:
                 break
